@@ -1,0 +1,51 @@
+[package]
+name = "kiln"
+version = "0.1.0"
+edition = "2021"
+description = "Local LLM runner & built-in QLoRA fine-tuning studio — fast, GPU-aware, zero-bloat."
+
+[lib]
+name = "kiln"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kiln"
+path = "src/main.rs"
+
+[[bin]]
+name = "kiln-studio"
+path = "src/bin/kiln_studio.rs"
+
+[dependencies]
+axum = "0.7"
+chrono = "0.4"
+clap = { version = "4.5", features = ["derive"] }
+colored = "2.1"
+comfy-table = "7.1"
+csv = "1.3"
+dirs = "5.0"
+futures-util = "0.3"
+hex = "0.4"
+indicatif = "0.17"
+pdf-extract = "0.12"
+rand = "0.8"
+reqwest = { version = "0.12", features = ["blocking", "json", "stream", "gzip"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+sysinfo = "0.32"
+tao = "0.38"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors"] }
+tray-icon = "0.28"
+wry = "0.58"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

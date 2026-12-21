@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>kiln Studio</title>
+<link rel="stylesheet" href="/ui/tokens.css" />
+<link rel="stylesheet" href="/ui/base.css" />
+</head>
+<body>
+
+<svg style="display:none;" aria-hidden="true">
+  <defs>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+    <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+    <symbol id="i-canvas" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></symbol>
+  </defs>
+</svg>
+
+<!-- 5-SECOND GEOMETRIC KILN IGNITION SPLASH -->
+<div id="splashOverlay" title="Click or press Esc to skip">
+  <span class="splash-skip">Esc or click to skip</span>
+  <div class="splash-core">
+    <div class="splash-ring-wrap">
+      <svg class="splash-svg" viewBox="0 0 120 120">
+        <circle class="splash-orbit" cx="60" cy="60" r="52" />
+        <path class="splash-k-path" d="M44 34 L44 86 M76 34 L47 60 L78 86" />
+      </svg>
+    </div>
+    <div>
+      <div class="splash-wordmark">kiln Studio</div>
+      <div class="splash-sub">Local AI · QLoRA Forge · Graph Memory</div>
+    </div>
+    <div class="splash-progress-wrap">
+      <div class="splash-bar-track"><div class="splash-bar-fill" id="splashBarFill"></div></div>
+      <div class="splash-hud">
+        <span id="splashStageLabel">INITIALIZING KERNEL</span>
+        <span id="splashStagePct">0%</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="appShell">
+  <aside class="rail" id="sidebarRail">
+    <div class="rail-top">
+      <button class="brand-btn" id="brandBtn" title="kiln Studio">
+        <span class="brand-mark"><span style="font-weight:750;font-size:13px;">K</span></span>
+        <span class="rail-text">kiln</span>
+      </button>
+      <button class="btn-icon" id="sidebarToggleBtn" title="Toggle sidebar"><svg class="ico"><use href="#i-sidebar"/></svg></button>
+    </div>
+
+    <nav class="rail-nav">
+      <button class="nav-btn active" data-view="chat">
+        <span class="nav-btn-left"><svg class="ico"><use href="#i-chat"/></svg><span class="rail-text">Chat</span></span>
+      </button>
+      <button class="nav-btn" data-view="discover">
+        <span class="nav-btn-left"><svg class="ico"><use href="#i-compass"/></svg><span class="rail-text">Hub &amp; Vault</span></span>
+        <span class="nav-badge" id="vaultCountBadge" data-count="0">0</span>
+      </button>
+      <button class="nav-btn" data-view="studio">
+        <span class="nav-btn-left"><svg class="ico"><use href="#i-layers"/></svg><span class="rail-text">QLoRA Studio</span></span>
+        <span class="nav-badge" id="studioBadge" data-count="0" title="Active training jobs">0</span>
+      </button>
+      <button class="nav-btn" data-view="eval">
+        <span class="nav-btn-left"><svg class="ico"><use href="#i-gauge"/></svg><span class="rail-text">Eval &amp; Bench</span></span>
+      </button>
+      <button class="nav-btn" data-view="graph">
+        <span class="nav-btn-left"><svg class="ico"><use href="#i-graph"/></svg><span class="rail-text">Memory Graph</span></span>
+      </button>
+      <button class="nav-btn" data-view="settings">
+        <span class="nav-btn-left"><svg class="ico"><use href="#i-settings"/></svg><span class="rail-text">Settings</span></span>
+      </button>
+    </nav>
+
+    <div class="rail-threads-wrap">
+      <div class="rail-section-head">
+        <span>Threads &amp; Branches</span>
+        <button class="btn-icon" id="newThreadBtn" title="New conversation" style="width:22px;height:22px;"><svg class="ico"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="rail-threads" id="threadList"></div>
+    </div>
+
+    <div class="rail-foot">
+      <button class="hud-btn" id="hudBtn" title="Hardware &amp; VRAM telemetry">
+        <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+          <span class="hud-text" id="hudGpuLabel" style="font-weight:600;color:var(--text);">Detecting GPU…</span>
+          <span class="mono" id="hudVramText" style="font-size:10.5px;">--</span>
+        </div>
+        <div class="vram-track"><div class="vram-fill" id="hudVramBar" style="width:0%;"></div></div>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main-stage">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn-icon" id="mobileSidebarBtn" title="Open sidebar"><svg class="ico"><use href="#i-sidebar"/></svg></button>
+        <button class="model-pill" id="modelPillBtn">
+          <span class="dot" id="modelDot"></span>
+          <span id="activeModelLabel">Select a model</span>
+          <svg class="ico" style="width:13px;height:13px;"><use href="#i-chevron"/></svg>
+        </button>
+        <span class="badge accent" id="activeLoraBadge" style="display:none;">LoRA</span>
+      </div>
+
+      <button class="cmd-trigger" id="cmdTriggerBtn" title="Command Palette (Ctrl+K)">
+        <span>Search threads, models, graph…</span>
+        <span class="kbd">Ctrl+K</span>
+      </button>
+
+      <div class="topbar-right">
+        <button class="btn-icon" id="themeQuickBtn" title="Toggle theme"><svg class="ico" id="themeQuickIcon"><use href="#i-sun"/></svg></button>
+        <button class="btn-icon" id="canvasToggleBtn" title="Code Canvas" style="display:none;"><svg class="ico"><use href="#i-canvas"/></svg></button>
+        <button class="btn-icon" id="inspectorToggleBtn" title="Thread Inspector"><svg class="ico"><use href="#i-sliders"/></svg></button>
+      </div>
+    </header>
+
+    <div class="view-stack">
+      <!-- 1. CHAT VIEW -->
+      <section class="view active" id="view-chat">
+        <div class="chat-workspace">
+          <div class="chat-main">
+            <div class="branch-bar" id="branchBar">
+              <div class="branch-crumbs" id="branchCrumbs"></div>
+              <span class="badge ok" id="branchSharedBadge" title="Ancestor messages are shared without duplication">Shared history</span>
+            </div>
+
+            <div class="chat-scroll" id="chatScroll">
+              <div class="chat-column" id="chatColumn"></div>
+            </div>
+
+            <div class="composer-dock">
+              <div class="composer-card" style="position:relative;">
+                <div class="popover-card" id="atKnowledgePopover"></div>
+                <div class="composer-chips" id="composerChips"></div>
+                <textarea class="composer-input" id="chatInput" rows="1" placeholder="Ask anything… (type @ for Knowledge, / for commands, or branch any reply)"></textarea>
+                <div class="composer-bar">
+                  <div class="composer-left">
+                    <input type="file" id="chatFileInput" multiple style="display:none;" />
+                    <button class="btn-icon" id="attachBtn" title="Attach file or image"><svg class="ico"><use href="#i-paperclip"/></svg></button>
+                    <button class="btn-icon" id="atBtn" title="Cite @Knowledge collection"><svg class="ico"><use href="#i-at"/></svg></button>
+                    <button class="pill-btn active" id="graphMemToggle" title="Auto-inject cross-chat Graph Memory"><svg class="ico" style="width:13px;height:13px;vertical-align:-2px;"><use href="#i-graph"/></svg> Graph Memory</button>
+                    <span class="badge mono" id="ctxBadge">0 / 4096</span>
+                  </div>
+                  <div class="composer-right">
+                    <button class="btn-icon" id="micBtn" title="Voice input"><svg class="ico"><use href="#i-mic"/></svg></button>
+                    <button class="send-btn" id="sendBtn" title="Send"><svg class="ico" id="sendIco"><use href="#i-arrow-up"/></svg></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="side-drawer" id="inspectorDrawer">
+            <div class="drawer-head">
+              <span>Thread Inspector</span>
+              <button class="btn-icon" id="closeInspectorBtn"><svg class="ico"><use href="#i-plus" style="transform:rotate(45deg);"/></svg></button>
+            </div>
+            <div class="drawer-body">
+              <div class="field">
+                <label>Sampling Preset</label>
+                <div class="seg-bar" id="presetSegBar">
+                  <button class="seg-btn" data-preset="precise">Precise</button>
+                  <button class="seg-btn active" data-preset="balanced">Balanced</button>
+                  <button class="seg-btn" data-preset="creative">Creative</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Active LoRA Adapter</label>
+                <select class="input" id="inspLoraSelect"><option value="">None (Base Model)</option></select>
+              </div>
+              <div class="field">
+                <label>System Prompt</label>
+                <textarea class="input" id="inspSysPrompt" rows="4" placeholder="Optional system instructions for this thread…"></textarea>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Temperature</label><input class="input mono" id="inspTemp" type="number" step="0.05" value="0.7" /></div>
+                <div class="field"><label>Top P</label><input class="input mono" id="inspTopP" type="number" step="0.05" value="0.9" /></div>
+                <div class="field"><label>Min P</label><input class="input mono" id="inspMinP" type="number" step="0.01" value="0.05" /></div>
+                <div class="field"><label>Repeat Penalty</label><input class="input mono" id="inspRep" type="number" step="0.05" value="1.1" /></div>
+              </div>
+              <button class="btn btn-primary" id="saveInspBtn">Apply to Thread</button>
+            </div>
+          </aside>
+
+          <aside class="side-drawer" id="canvasDrawer">
+            <div class="drawer-head">
+              <span>Live Canvas</span>
+              <button class="btn-icon" id="closeCanvasBtn"><svg class="ico"><use href="#i-plus" style="transform:rotate(45deg);"/></svg></button>
+            </div>
+            <iframe id="canvasFrame" sandbox="allow-scripts" style="flex:1;border:none;background:var(--surface);"></iframe>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 2. HUB & VAULT VIEW -->
+      <section class="view" id="view-discover">
+        <div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Hub &amp; Local Vault</h1>
+              <p class="page-sub">Search live Hugging Face GGUF models with hardware fit detection, manage downloads, and re-quantize local weights.</p>
+            </div>
+            <div class="pill-bar">
+              <button class="btn" id="refreshHubBtn">Refresh Feed</button>
+              <button class="btn btn-primary" id="installRuntimeBtn">Install / Update Engine</button>
+            </div>
+          </div>
+
+          <div class="card" id="jobsCard" style="display:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:13px;">Active Downloads &amp; Jobs</strong>
+              <button class="btn btn-sm btn-ghost" id="clearJobsBtn">Clear Completed</button>
+            </div>
+            <div id="jobsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div>
+                <h2 class="card-title">Local Model Vault</h2>
+                <p class="card-sub">Models stored on disk — click Load to run, or Re-quantize to shrink VRAM.</p>
+              </div>
+            </div>
+            <div id="localVaultGrid" class="grid-3"></div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <input class="input" id="hfSearchInput" placeholder="Search Hugging Face GGUF repos (e.g. Qwen3, Llama-4, Gemma, DeepSeek, Coder)…" style="flex:1;min-width:240px;" />
+              <button class="btn btn-primary" id="hfSearchBtn">Search HF</button>
+            </div>
+            <div class="pill-bar" id="hfCatBar">
+              <button class="pill-btn active" data-cat="all">All Quality</button>
+              <button class="pill-btn" data-cat="sweet">Sweet Spot (4B–9B)</button>
+              <button class="pill-btn" data-cat="potato">Compact (&le;4B)</button>
+              <button class="pill-btn" data-cat="coding">Coding</button>
+              <button class="pill-btn" data-cat="reasoning">Reasoning</button>
+              <button class="pill-btn" data-cat="vision">Vision</button>
+              <button class="pill-btn" data-cat="qlora">QLoRA Trainable</button>
+            </div>
+            <div id="hfCatalogGrid" class="grid-3"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. QLORA STUDIO VIEW -->
+      <section class="view" id="view-studio">
+        <div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">QLoRA Fine-Tuning Studio</h1>
+              <p class="page-sub">End-to-end local training pipeline: Environment Doctor &rarr; Datasets &amp; Synthetic Q&amp;A &rarr; QLoRA Forge &rarr; GGUF Export.</p>
+            </div>
+            <div class="pill-bar">
+              <button class="btn" id="doctorCheckBtn">Run QLoRA Doctor</button>
+              <button class="btn btn-primary" id="trainerSetupBtn">Repair / Setup Trainer</button>
+            </div>
+          </div>
+
+          <div class="card" id="doctorCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div>
+                <h2 class="card-title">Trainer Environment Doctor</h2>
+                <p class="card-sub" id="doctorSummary">Checking Python, PyTorch, CUDA / Blackwell RTX 50-series &amp; bitsandbytes…</p>
+              </div>
+              <div class="pill-bar" id="doctorBadges"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- Datasets & Knowledge Q&A -->
+            <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+              <div>
+                <h2 class="card-title">1. Datasets &amp; Chat Template</h2>
+                <p class="card-sub">Import local JSONL/CSV, pull from Hugging Face, or generate synthetic Q&amp;A from Knowledge.</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input class="input" id="dsLocalPath" placeholder="Local .jsonl / .csv path…" style="flex:1;" />
+                <button class="btn" id="dsImportLocalBtn">Import File</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input class="input" id="dsHfRepo" placeholder="HF Dataset ID (e.g. tatsu-lab/alpaca)" style="flex:1;" />
+                <button class="btn" id="dsImportHfBtn">Pull HF</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <select class="input" id="dsKnowledgeSrc" style="flex:1;"><option value="">Select @Knowledge collection for Q&amp;A…</option></select>
+                <button class="btn" id="dsGenQaBtn">Generate Q&amp;A</button>
+              </div>
+              <div id="datasetsList" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;"></div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button class="btn btn-sm" id="previewTemplateBtn">Preview Chat Template</button>
+                <span class="mono" id="templatePreviewStatus" style="font-size:11.5px;color:var(--text-2);"></span>
+              </div>
+              <pre id="templatePreviewBox" style="display:none;margin:0;padding:10px;border-radius:var(--r-sm);background:var(--surface-2);font-size:11.5px;max-height:130px;overflow:auto;"></pre>
+            </div>
+
+            <!-- QLoRA Forge -->
+            <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+              <div>
+                <h2 class="card-title">2. QLoRA Forge</h2>
+                <p class="card-sub">Configure LoRA rank, learning rate, and launch 4-bit QLoRA training locally.</p>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label>Base HF Model</label>
+                  <input class="input mono" id="trainBaseModel" value="Qwen/Qwen2.5-1.5B-Instruct" />
+                </div>
+                <div class="field">
+                  <label>Dataset</label>
+                  <select class="input" id="trainDatasetSelect"><option value="">Select dataset…</option></select>
+                </div>
+                <div class="field">
+                  <label>Adapter Name</label>
+                  <input class="input mono" id="trainAdapterName" placeholder="my-domain-lora" />
+                </div>
+                <div class="field">
+                  <label>LoRA Rank (r) / Alpha</label>
+                  <div style="display:flex;gap:6px;">
+                    <input class="input mono" id="trainRank" type="number" value="16" />
+                    <input class="input mono" id="trainAlpha" type="number" value="32" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Epochs &amp; Learning Rate</label>
+                  <div style="display:flex;gap:6px;">
+                    <input class="input mono" id="trainEpochs" type="number" value="2" />
+                    <input class="input mono" id="trainLr" value="2e-4" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Max Seq Len</label>
+                  <input class="input mono" id="trainSeqLen" type="number" value="1024" />
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;">
+                <span style="font-size:12.5px;color:var(--text-2);">Train on assistant responses only</span>
+                <label class="switch"><input type="checkbox" id="trainRespOnly" checked /><span class="switch-track"></span></label>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-primary" id="startTrainBtn" style="flex:1;">Start QLoRA Training</button>
+                <button class="btn" id="stopTrainBtn" style="display:none;">Stop &amp; Keep Adapter</button>
+              </div>
+              <canvas class="loss-canvas" id="lossCanvas" width="480" height="160"></canvas>
+              <div id="trainJobsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">3. Trained LoRA Adapters &amp; GGUF Export</h2>
+            <p class="card-sub">Load an adapter directly in Chat, or convert/merge it to standalone GGUF.</p>
+            <div id="adaptersGrid" class="grid-3" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. EVAL & BENCHMARKS VIEW -->
+      <section class="view" id="view-eval">
+        <div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Eval &amp; Hardware Benchmarks</h1>
+              <p class="page-sub">Compare Base vs Base+LoRA outputs side-by-side and benchmark real token throughput on your GPU/CPU.</p>
+            </div>
+            <button class="btn btn-primary" id="runBenchBtn">Run Speed Benchmark</button>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <h2 class="card-title">Side-by-Side Base vs LoRA Eval</h2>
+            <div class="grid-3">
+              <div class="field"><label>Model</label><select class="input" id="cmpModelSelect"></select></div>
+              <div class="field"><label>LoRA Adapter</label><select class="input" id="cmpLoraSelect"><option value="">Select LoRA…</option></select></div>
+              <div class="field"><label>Test Prompt</label><input class="input" id="cmpPrompt" placeholder="Ask a domain question to compare…" /></div>
+            </div>
+            <div><button class="btn btn-primary" id="runCompareBtn">Compare Base vs Base+LoRA</button></div>
+            <div class="grid-2" id="compareResults" style="display:none;">
+              <div class="card" style="background:var(--surface-2);">
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><strong>Base Model</strong><span class="mono badge" id="cmpBaseMeta"></span></div>
+                <div id="cmpBaseOut" style="font-size:13px;white-space:pre-wrap;"></div>
+              </div>
+              <div class="card" style="background:var(--surface-2);border-color:var(--accent);">
+                <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><strong>Base + LoRA</strong><span class="mono badge accent" id="cmpLoraMeta"></span></div>
+                <div id="cmpLoraOut" style="font-size:13px;white-space:pre-wrap;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <div>
+                <h2 class="card-title">Benchmark History</h2>
+                <p class="card-sub">Measured prompt-eval speed, generation tok/s, and time-to-first-token.</p>
+              </div>
+              <select class="input" id="benchModelSelect" style="max-width:280px;"></select>
+            </div>
+            <div id="benchList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. MEMORY GRAPH VIEW -->
+      <section class="view" id="view-graph">
+        <div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Cross-Chat Memory Graph &amp; Compression</h1>
+              <p class="page-sub">Concepts and history mapped across all chats using deduplicated Deflate blobs &amp; shared branch ancestors.</p>
+            </div>
+            <div class="pill-bar">
+              <button class="btn" id="refreshGraphBtn">Refresh Graph</button>
+              <button class="btn btn-primary" id="compactGraphBtn">Compact &amp; Vacuum DB</button>
+            </div>
+          </div>
+
+          <div class="grid-4" id="graphStatsGrid">
+            <div class="card"><div class="card-sub">Graph Concepts</div><div class="mono" id="gStatNodes" style="font-size:22px;font-weight:700;">0</div></div>
+            <div class="card"><div class="card-sub">Cross-Chat Links</div><div class="mono" id="gStatEdges" style="font-size:22px;font-weight:700;">0</div></div>
+            <div class="card"><div class="card-sub">Shared Branches</div><div class="mono" id="gStatBranches" style="font-size:22px;font-weight:700;">0</div></div>
+            <div class="card"><div class="card-sub">Storage Saved</div><div class="mono" id="gStatSaved" style="font-size:22px;font-weight:700;color:var(--ok);">0 KB</div></div>
+          </div>
+
+          <div class="graph-stage">
+            <canvas id="graphCanvas" width="1060" height="420"></canvas>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;gap:8px;">
+              <input class="input" id="graphSearchInput" placeholder="Query cross-chat graph memory (e.g. CUDA, QLoRA, Rust)…" style="flex:1;" />
+              <button class="btn btn-primary" id="graphSearchBtn">Search Graph</button>
+            </div>
+            <div id="graphHitsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. SETTINGS VIEW -->
+      <section class="view" id="view-settings">
+        <div class="page-wrap">
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Settings</h1>
+              <p class="page-sub">Appearance, engine acceleration, RAG/voice tools, API endpoints, and diagnostics.</p>
+            </div>
+          </div>
+
+          <div class="settings-shell">
+            <div class="settings-nav" id="settingsNav">
+              <button class="settings-tab active" data-pane="general">General</button>
+              <button class="settings-tab" data-pane="engine">Engine &amp; GPU</button>
+              <button class="settings-tab" data-pane="knowledge">Knowledge &amp; Voice</button>
+              <button class="settings-tab" data-pane="api">API &amp; Ecosystem</button>
+              <button class="settings-tab" data-pane="diag">Diagnostics</button>
+            </div>
+
+            <div>
+              <div class="settings-pane active card" id="pane-general">
+                <div class="setting-row">
+                  <div><strong>Appearance</strong><div class="card-sub">Choose light, dark, or follow Windows theme.</div></div>
+                  <div class="seg-bar" id="themeSegBar">
+                    <button class="seg-btn" data-theme-pref="system">System</button>
+                    <button class="seg-btn" data-theme-pref="light">Light</button>
+                    <button class="seg-btn" data-theme-pref="dark">Dark</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div><strong>Look &amp; Feel Preset</strong><div class="card-sub">Change the surface palette and atmosphere of the entire app.</div></div>
+                  <select class="input" id="skinSelect" style="max-width:210px;">
+                    <option value="ink">Monochrome Ink (Default)</option>
+                    <option value="noir">Obsidian Noir</option>
+                    <option value="paper">Warm Editorial Paper</option>
+                    <option value="slate">Architectural Slate</option>
+                    <option value="terminal">Emerald Terminal</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div><strong>5-Second Opening Animation</strong><div class="card-sub">Geometric kiln ignition splash on startup.</div></div>
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <button class="btn btn-sm" id="replaySplashBtn">Replay</button>
+                    <label class="switch"><input type="checkbox" id="splashEnabledChk" checked /><span class="switch-track"></span></label>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div><strong>Low Power / Eco Mode</strong><div class="card-sub">Caps context length and threads to save battery.</div></div>
+                  <label class="switch"><input type="checkbox" id="ecoModeChk" /><span class="switch-track"></span></label>
+                </div>
+              </div>
+
+              <div class="settings-pane card" id="pane-engine">
+                <div class="setting-row">
+                  <div><strong>Compute Backend</strong><div class="card-sub">Auto selects CUDA when RTX GPU is available.</div></div>
+                  <select class="input" id="setBackend" style="max-width:160px;"><option value="auto">Auto (CUDA/CPU)</option><option value="cuda">CUDA GPU</option><option value="cpu">CPU Only</option></select>
+                </div>
+                <div class="setting-row">
+                  <div><strong>GPU Layers (-ngl)</strong><div class="card-sub">-1 offloads all layers to VRAM.</div></div>
+                  <input class="input mono" id="setGpuLayers" type="number" value="-1" style="max-width:120px;" />
+                </div>
+                <div class="setting-row">
+                  <div><strong>Default Context Window</strong><div class="card-sub">Auto-scales with VRAM when set to 0.</div></div>
+                  <input class="input mono" id="setCtx" type="number" value="4096" style="max-width:120px;" />
+                </div>
+                <div class="setting-row">
+                  <div><strong>Idle Auto-Unload (minutes)</strong><div class="card-sub">Frees VRAM automatically when idle.</div></div>
+                  <input class="input mono" id="setIdleUnload" type="number" value="15" style="max-width:120px;" />
+                </div>
+                <div style="padding-top:8px;"><button class="btn btn-primary" id="saveSettingsBtn">Save Engine Settings</button></div>
+              </div>
+
+              <div class="settings-pane card" id="pane-knowledge">
+                <div class="setting-row">
+                  <div><strong>Whisper Local Voice STT</strong><div class="card-sub" id="voiceStatusSub">Checking voice binary…</div></div>
+                  <button class="btn" id="setupVoiceBtn">Setup Voice</button>
+                </div>
+                <div style="padding-top:10px;display:flex;flex-direction:column;gap:10px;">
+                  <strong>Knowledge Collections (@Knowledge)</strong>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <input class="input" id="knNameInput" placeholder="Collection name…" style="max-width:180px;" />
+                    <input class="input" id="knFolderInput" placeholder="Folder path to index…" style="flex:1;" />
+                    <button class="btn btn-primary" id="knIndexBtn">Index Folder</button>
+                  </div>
+                  <div id="knList" style="display:flex;flex-direction:column;gap:6px;"></div>
+                </div>
+              </div>
+
+              <div class="settings-pane card" id="pane-api">
+                <div><strong>OpenAI &amp; Ollama Compatible Local Endpoints</strong><p class="card-sub">Drop-in replacement on <code class="mono">http://127.0.0.1:11435</code>.</p></div>
+                <pre class="mono" style="background:var(--surface-2);padding:12px;border-radius:var(--r-sm);font-size:12px;overflow:auto;">OpenAI Chat:  POST http://127.0.0.1:11435/v1/chat/completions
+Embeddings:   POST http://127.0.0.1:11435/v1/embeddings
+Ollama Chat:  POST http://127.0.0.1:11435/api/chat
+Ollama Tags:  GET  http://127.0.0.1:11435/api/tags</pre>
+              </div>
+
+              <div class="settings-pane card" id="pane-diag">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div><strong>System Diagnostics</strong><div class="card-sub">GPU, driver, DB size, and recent server logs.</div></div>
+                  <button class="btn" id="copyDiagBtn"><svg class="ico"><use href="#i-copy"/></svg> Copy Diagnostics</button>
+                </div>
+                <pre id="diagBox" class="mono" style="background:var(--surface-2);padding:12px;border-radius:var(--r-sm);font-size:11.5px;max-height:260px;overflow:auto;">Click Copy Diagnostics or switch to this tab to load…</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- Mini Spotlight -->
+<div id="miniSpotlight">
+  <div class="mini-bar" id="miniDragBar">
+    <strong>kiln Quick Ask</strong>
+    <button class="btn btn-sm" id="miniContinueBtn">Open Full Studio</button>
+  </div>
+  <div class="mini-body" id="miniBody">Ask a quick local question…</div>
+  <div class="mini-foot">
+    <input class="input" id="miniInput" placeholder="Ask anything… (Enter to send)" />
+    <button class="btn btn-primary btn-sm" id="miniSendBtn">Send</button>
+  </div>
+</div>
+
+<!-- Voice Orb -->
+<div id="voiceOrbOverlay">
+  <div class="brand-mark" style="width:72px;height:72px;border-radius:50%;"><svg class="ico" style="width:28px;height:28px;"><use href="#i-mic"/></svg></div>
+  <div id="voiceOrbText" style="font-size:16px;font-weight:600;">Listening…</div>
+  <button class="btn" id="voiceOrbCloseBtn">Done</button>
+</div>
+
+<!-- Modals -->
+<div id="modelPickerModal" class="modal-backdrop"><div class="modal-panel" style="max-width:520px;"><div class="modal-head"><strong>Switch Active Model</strong><button class="btn btn-sm" data-close-modal="modelPickerModal">Done</button></div><div class="modal-body" id="modelPickerBody"></div></div></div>
+<div id="filesModal" class="modal-backdrop"><div class="modal-panel"><div class="modal-head"><div><strong id="filesModalTitle">Repository Files</strong><div id="filesModalSub" style="font-size:12px;color:var(--text-2);"></div></div><button class="btn btn-sm" data-close-modal="filesModal">Close</button></div><div class="modal-body" id="filesModalBody"></div></div></div>
+<div id="cmdModal" class="modal-backdrop"><div class="modal-panel" style="max-width:520px;"><div class="modal-head"><input id="cmdSearchInput" placeholder="Jump to thread, model, graph concept, or setting…" style="width:100%;border:none;background:transparent;font-size:14px;outline:none;" /></div><div class="modal-body" id="cmdResults"></div></div></div>
+<div class="toast-stack" id="toastStack"></div>
+
+<script src="/ui/splash.js"></script>
+<script src="/ui/app.js"></script>
+</body>
+</html>

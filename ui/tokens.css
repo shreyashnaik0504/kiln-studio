@@ -1,0 +1,139 @@
+/* kiln Studio Design Tokens — Architectural Obsidian & Warm Porcelain */
+@font-face {
+  font-family: "Geist";
+  src: local("Geist"), local("Geist Variable"), url("/assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: local("Geist Mono"), local("GeistMono-Regular"), url("/assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --bg: #F6F5F2;
+  --surface: #FFFFFF;
+  --surface-2: #EEEDE9;
+  --surface-3: #E5E3DD;
+  --sidebar: rgba(244, 243, 239, 0.84);
+  --glass: rgba(255, 255, 255, 0.82);
+
+  --text: #141518;
+  --text-2: #5C5E66;
+  --text-3: #8D9099;
+
+  --hair: rgba(20, 21, 24, 0.09);
+  --hair-strong: rgba(20, 21, 24, 0.16);
+  --hover-bg: rgba(20, 21, 24, 0.045);
+  --active-bg: rgba(20, 21, 24, 0.08);
+
+  --accent: #141518;
+  --accent-2: #4A4D57;
+  --accent-ink: #FFFFFF;
+  --accent-soft: rgba(20, 21, 24, 0.085);
+  --accent-glow: rgba(20, 21, 24, 0.16);
+
+  --ok: #15803D;
+  --ok-soft: rgba(21, 128, 61, 0.10);
+  --warn: #A16207;
+  --warn-soft: rgba(161, 98, 7, 0.10);
+  --err: #B91C1C;
+  --err-soft: rgba(185, 28, 28, 0.10);
+  --info: #475569;
+  --info-soft: rgba(71, 85, 105, 0.10);
+
+  --r-xs: 10px;
+  --r-sm: 14px;
+  --r-md: 20px;
+  --r-lg: 26px;
+  --r-xl: 32px;
+  --r-pill: 999px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-pop: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 20px 50px rgba(0, 0, 0, 0.10), 0 4px 12px rgba(0, 0, 0, 0.05);
+  --shadow-composer: 0 10px 32px rgba(0, 0, 0, 0.07), 0 2px 6px rgba(0, 0, 0, 0.04);
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 140ms;
+  --t-base: 210ms;
+  --t-slow: 320ms;
+
+  --font-ui: "Geist", "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+
+  --splash-bg: #0B0C0F;
+  --splash-fg: #ECEEF2;
+  --splash-muted: #8E94A2;
+}
+
+[data-theme="dark"] {
+  --bg: #0B0C0F;
+  --surface: #13151A;
+  --surface-2: #1A1D24;
+  --surface-3: #222630;
+  --sidebar: rgba(16, 18, 23, 0.84);
+  --glass: rgba(19, 21, 26, 0.82);
+
+  --text: #ECEEF2;
+  --text-2: #9499A6;
+  --text-3: #5E6472;
+
+  --hair: rgba(255, 255, 255, 0.08);
+  --hair-strong: rgba(255, 255, 255, 0.16);
+  --hover-bg: rgba(255, 255, 255, 0.05);
+  --active-bg: rgba(255, 255, 255, 0.095);
+
+  --accent: #F2F3F5;
+  --accent-2: #A1A6B3;
+  --accent-ink: #0B0C0F;
+  --accent-soft: rgba(242, 243, 245, 0.12);
+  --accent-glow: rgba(242, 243, 245, 0.18);
+
+  --ok: #4ADE80;
+  --ok-soft: rgba(74, 222, 128, 0.12);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --err: #F87171;
+  --err-soft: rgba(248, 113, 113, 0.12);
+  --info: #94A3B8;
+  --info-soft: rgba(148, 163, 184, 0.12);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 44px rgba(0, 0, 0, 0.56);
+  --shadow-composer: 0 12px 34px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+}
+
+/* Look & Feel Skin Presets (User Selectable in Settings) */
+[data-skin="noir"][data-theme="dark"] {
+  --bg: #050506; --surface: #0D0E11; --surface-2: #15171C; --sidebar: rgba(10, 11, 14, 0.90);
+}
+[data-skin="paper"][data-theme="light"] {
+  --bg: #F3EFE6; --surface: #FCFBF7; --surface-2: #EAE4D7; --sidebar: rgba(242, 237, 226, 0.88);
+}
+[data-skin="paper"][data-theme="dark"] {
+  --bg: #151310; --surface: #1E1B17; --surface-2: #27231E; --sidebar: rgba(24, 21, 17, 0.88);
+}
+[data-skin="slate"][data-theme="dark"] {
+  --bg: #0D1117; --surface: #161B22; --surface-2: #21262D; --sidebar: rgba(18, 23, 30, 0.86);
+}
+[data-skin="slate"][data-theme="light"] {
+  --bg: #EEF2F6; --surface: #FFFFFF; --surface-2: #E2E8F0; --sidebar: rgba(236, 241, 247, 0.88);
+}
+[data-skin="terminal"][data-theme="dark"] {
+  --bg: #090C0A; --surface: #101612; --surface-2: #17201A; --sidebar: rgba(12, 17, 14, 0.90);
+  --accent: #D1FAE5; --accent-2: #6EE7B7; --accent-ink: #06281A;
+}
+[data-skin="terminal"][data-theme="light"] {
+  --bg: #EFF4F0; --surface: #FAFDFB; --surface-2: #E2ECE5; --sidebar: rgba(236, 244, 238, 0.88);
+  --accent: #064E3B; --accent-2: #047857; --accent-ink: #FFFFFF;
+}

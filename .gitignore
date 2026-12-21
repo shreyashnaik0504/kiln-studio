@@ -1,0 +1,26 @@
+# Build & Rust artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Python trainer virtualenvs & caches
+**/__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local runtime data, models, DBs, logs
+*.db
+*.db-wal
+*.db-shm
+*.gguf
+*.bin
+*.log
+.env
+.env.*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

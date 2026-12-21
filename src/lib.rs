@@ -1,0 +1,17 @@
+pub mod bench;
+pub mod catalog;
+pub mod cli;
+pub mod dataset;
+pub mod db;
+pub mod desktop;
+pub mod display;
+pub mod gguf_export;
+pub mod hardware;
+pub mod hf;
+pub mod rag;
+pub mod registry;
+pub mod runner;
+pub mod runtime;
+pub mod server;
+pub mod trainer;
+pub mod voice;

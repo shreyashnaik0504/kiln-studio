@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>kiln</title>
+<style>
+  @font-face {
+    font-family: "Geist Mono";
+    src: url("/assets/fonts/GeistMono-Variable.woff2") format("woff2-variations");
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0B0B0C;
+    display: flex; align-items: center; justify-content: center;
+    user-select: none;
+  }
+  #stageWrap {
+    position: relative;
+    width: 100vw;
+    height: 56.25vw;
+    max-height: 100vh;
+    max-width: 177.78vh;
+    overflow: hidden;
+    background: #0B0B0C;
+  }
+  #glCanvas {
+    width: 100%; height: 100%; display: block;
+  }
+  #hudBar {
+    position: absolute;
+    left: 3.4375%; right: 3.4375%;
+    bottom: 2.6%;
+    display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none;
+    font-family: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+    font-size: clamp(11px, 1.02vw, 15px);
+    letter-spacing: 0.04em;
+    color: #ffeccc;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+  }
+  .hud-left { display: flex; align-items: center; gap: 8px; text-transform: uppercase; }
+  .ember-dot {
+    width: 7px; height: 7px; border-radius: 999px;
+    background: #ff7a1f;
+    box-shadow: 0 0 8px #f2661a;
+    animation: dotPulse 1.3s ease-in-out infinite;
+  }
+  @keyframes dotPulse { 0%,100% { opacity: 0.55; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.15); } }
+  .hud-pct { font-variant-numeric: tabular-nums; }
+  #replayBtn {
+    position: absolute; top: 14px; right: 16px;
+    display: none;
+    font-family: "Geist Mono", monospace; font-size: 11px; letter-spacing: 0.04em;
+    padding: 4px 10px; border-radius: 999px;
+    border: 1px solid rgba(255, 246, 226, 0.22);
+    background: rgba(16, 8, 6, 0.55); color: #ffeccc;
+    cursor: pointer; opacity: 0.35; transition: opacity 160ms ease;
+  }
+  #replayBtn:hover { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    .ember-dot { animation: none; opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<div id="stageWrap">
+  <canvas id="glCanvas" width="1280" height="720"></canvas>
+  <div id="hudBar">
+    <div class="hud-left">
+      <span class="ember-dot"></span>
+      <span id="stageLabel">STARTING ENGINE</span>
+    </div>
+    <span class="hud-pct" id="stagePct">0%</span>
+  </div>
+  <button id="replayBtn" title="Replay (R)">Replay</button>
+</div>
+
+<script>
+(() => {
+  const DW = 1280, DH = 720, CX = 640, CY = 292, ORB_R = 250;
+  const params = new URLSearchParams(location.search);
+  const REC_MODE = params.get("rec") === "1";
+  const DEV_MODE = params.get("dev") === "1" || params.get("about") === "1";
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const glCanvas = document.getElementById("glCanvas");
+  const stageLabelEl = document.getElementById("stageLabel");
+  const stagePctEl = document.getElementById("stagePct");
+  const replayBtn = document.getElementById("replayBtn");
+  if (DEV_MODE) replayBtn.style.display = "inline-block";
+
+  let S = REC_MODE ? 1.5 : Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+  const colorCanvas = document.createElement("canvas");
+  const heightCanvas = document.createElement("canvas");
+  let cCtx, hCtx;
+
+  function allocOffscreen(scale) {
+    S = scale;
+    colorCanvas.width = Math.round(DW * S);
+    colorCanvas.height = Math.round(DH * S);
+    heightCanvas.width = Math.round(DW * S);
+    heightCanvas.height = Math.round(DH * S);
+    glCanvas.width = Math.round(DW * S);
+    glCanvas.height = Math.round(DH * S);
+    cCtx = colorCanvas.getContext("2d", { alpha: false });
+    hCtx = heightCanvas.getContext("2d", { alpha: false });
+  }
+  allocOffscreen(S);
+
+  // Seeded PRNG (mulberry32)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixRgb(a, b, t, bright) {
+    const f = 1 + bright;
+    const r = Math.max(0, Math.min(255, Math.round((a[0] + (b[0] - a[0]) * t) * f)));
+    const g = Math.max(0, Math.min(255, Math.round((a[1] + (b[1] - a[1]) * t) * f)));
+    const bl = Math.max(0, Math.min(255, Math.round((a[2] + (b[2] - a[2]) * t) * f)));
+    return `rgb(${r},${g},${bl})`;
+  }
+  function smoothstep(e0, e1, x) {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  }
+  function hash2(ix, iy) {
+    const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  }
+  function valueNoise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+
+  const PAL = {
+    umber: ["#2e1c12", "#26160f", "#38231a", "#1c110b"].map(hexToRgb),
+    indigo: ["#0d1121", "#121936", "#0a0d1a", "#1c2547"].map(hexToRgb),
+    ink: ["#150c08", "#100806", "#1d110c", "#0f1220"].map(hexToRgb),
+    crimson: ["#6a0f10", "#8a1414", "#a01a1a"].map(hexToRgb),
+    red: ["#c4201c", "#d52f1f", "#e03c1d"].map(hexToRgb),
+    orange: ["#f2661a", "#ff7a1f", "#f98a2a"].map(hexToRgb),
+    ochre: ["#e69b1e", "#f1b232", "#d98a14"].map(hexToRgb),
+    yellow: ["#ffd35a", "#ffe27a", "#fff0a8"].map(hexToRgb),
+    cream: ["#fff6e2", "#ffeccc", "#f7e0b8"].map(hexToRgb),
+  };
+  const BANDS = [PAL.cream, PAL.yellow, PAL.ochre, PAL.orange, PAL.red, PAL.crimson];
+
+  function buildPolyline(pts, stepPx = 2.2) {
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const x0 = pts[i][0], y0 = pts[i][1], x1 = pts[i + 1][0], y1 = pts[i + 1][1];
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      const n = Math.max(1, Math.ceil(dist / stepPx));
+      for (let k = (i === 0 ? 0 : 1); k <= n; k++) {
+        const t = k / n;
+        out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
+      }
+    }
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      const prev = out[Math.max(0, i - 1)], next = out[Math.min(out.length - 1, i + 1)];
+      let dx = next[0] - prev[0], dy = next[1] - prev[1];
+      const m = Math.hypot(dx, dy) || 1;
+      dx /= m; dy /= m;
+      res.push({ x: out[i][0], y: out[i][1], nx: -dy, ny: dx, u: out.length > 1 ? i / (out.length - 1) : 1 });
+    }
+    return res;
+  }
+
+  function makeStroke(pts, opts, rng) {
+    const poly = buildPolyline(pts, opts.step || 2.2);
+    const count = Math.max(5, Math.min(36, Math.round(opts.width / 2.5)));
+    const bSpacing = opts.width / count;
+    const bristles = [];
+    for (let i = 0; i < count; i++) {
+      const normLat = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
+      const lat = normLat * (opts.width * 0.5) + (rng() - 0.5) * bSpacing * 0.45;
+      const edge = Math.abs(normLat);
+      const w = bSpacing * (1.15 + rng() * 0.5);
+      const mixT = rng() * 0.4;
+      const bright = (rng() * 2 - 1) * 0.11;
+      const col = mixRgb(opts.c1, opts.c2, mixT, bright);
+      const hVal = Math.min(1, Math.max(0.08, 0.3 + opts.relief * (0.2 + 0.42 * edge * edge + 0.28 * rng())));
+      const hg = Math.round(hVal * 255);
+      const dryOut = opts.noDry ? 1.0 : (0.55 + rng() * 0.45);
+      const wobbleFreq = 2 + rng() * 4;
+      const wobblePhase = rng() * Math.PI * 2;
+      const wobbleAmp = opts.flat ? 0 : bSpacing * 0.22;
+      bristles.push({ lat, w, col, hCol: `rgb(${hg},${hg},${hg})`, dryOut, wobbleFreq, wobblePhase, wobbleAmp });
+    }
+    return {
+      poly,
+      bristles,
+      start: opts.start,
+      dur: opts.dur,
+      flat: !!opts.flat,
+      easeType: opts.easeType || "swipe",
+      drawnIdx: 0,
+    };
+  }
+
+  function cubicPts(p0, p1, p2, p3, segs = 22) {
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs, u = 1 - t;
+      pts.push([
+        u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0],
+        u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1],
+      ]);
+    }
+    return pts;
+  }
+
+  let strokes = [];
+  let barStroke = null;
+  let barRepaintDone = false;
+
+  function buildScene() {
+    const rng = mulberry32(0x4B494C4E);
+    const pick = arr => arr[Math.floor(rng() * arr.length)];
+    strokes = [];
+    barRepaintDone = false;
+
+    // 1. Ground (0.0 - 2.8s): ~150 knife sweeps
+    for (let i = 0; i < 150; i++) {
+      const x = rng() * DW, y = rng() * DH;
+      const dist = Math.hypot((x - CX) / (DW * 0.55), (y - CY) / (DH * 0.65));
+      const indigoProb = Math.min(0.92, Math.max(0.12, dist * 0.85));
+      const isIndigo = rng() < indigoProb;
+      const c1 = isIndigo ? pick(PAL.indigo) : pick(PAL.umber);
+      const c2 = rng() < 0.3 ? pick(PAL.ink) : (isIndigo ? pick(PAL.indigo) : pick(PAL.umber));
+      const ang = (valueNoise(x * 0.0025, y * 0.0025) - 0.5) * Math.PI * 1.4;
+      const len = 220 + rng() * 380;
+      const bend = (rng() - 0.5) * 80;
+      const p0 = [x - Math.cos(ang) * len * 0.5, y - Math.sin(ang) * len * 0.5];
+      const p1 = [x + Math.sin(ang) * bend, y - Math.cos(ang) * bend];
+      const p2 = [x + Math.cos(ang) * len * 0.5, y + Math.sin(ang) * len * 0.5];
+      const pts = [];
+      for (let k = 0; k <= 14; k++) {
+        const t = k / 14, u = 1 - t;
+        pts.push([u*u*p0[0] + 2*u*t*p1[0] + t*t*p2[0], u*u*p0[1] + 2*u*t*p1[1] + t*t*p2[1]]);
+      }
+      strokes.push(makeStroke(pts, {
+        width: 46 + rng() * 72, c1, c2, relief: 0.5,
+        start: rng() * 1.9, dur: 0.45 + rng() * 0.45,
+      }, rng));
+    }
+
+    // 2. Ember Orb (1.3 - 4.4s): ~700 strokes
+    for (let i = 0; i < 700; i++) {
+      const r = Math.sqrt(rng()) * ORB_R;
+      const normR = r / ORB_R;
+      const baseTheta = rng() * Math.PI * 2;
+      const kind = rng();
+      const pts = [];
+      if (kind < 0.58) {
+        const cw = rng() < 0.82 ? 1 : -1;
+        const arcSpan = (0.35 + rng() * 0.75) * cw;
+        for (let k = 0; k <= 14; k++) {
+          const t = k / 14, th = baseTheta + arcSpan * t;
+          const rr = r + Math.sin(t * Math.PI) * (rng() - 0.5) * 14;
+          pts.push([CX + Math.cos(th) * rr, CY + Math.sin(th) * rr]);
+        }
+      } else if (kind < 0.80) {
+        const a0 = baseTheta + (rng() - 0.5) * 1.1;
+        const len = 36 + rng() * 88;
+        const sx = CX + Math.cos(baseTheta) * r, sy = CY + Math.sin(baseTheta) * r;
+        const curve = (rng() - 0.5) * 30;
+        for (let k = 0; k <= 10; k++) {
+          const t = k / 10;
+          pts.push([sx + Math.cos(a0) * len * (t - 0.5) - Math.sin(a0) * Math.sin(t * Math.PI) * curve,
+                    sy + Math.sin(a0) * len * (t - 0.5) + Math.cos(a0) * Math.sin(t * Math.PI) * curve]);
+        }
+      } else {
+        const len = 28 + rng() * 68;
+        for (let k = 0; k <= 8; k++) {
+          const t = k / 8, rr = r + t * len * 0.65;
+          pts.push([CX + Math.cos(baseTheta) * rr, CY + Math.sin(baseTheta) * rr]);
+        }
+      }
+      let bandIdx = Math.min(5, Math.max(0, Math.round(normR * 5 + (rng() - 0.5) * 1.6)));
+      let c1 = pick(BANDS[bandIdx]), c2 = pick(BANDS[Math.min(5, Math.max(0, bandIdx + (rng() < 0.5 ? 1 : -1)))]);
+      if (normR > 0.78 && rng() < 0.30) {
+        c1 = pick(PAL.umber);
+        c2 = pick(PAL.crimson);
+      }
+      const start = 1.3 + (1 - normR) * 2.55 + rng() * 0.55;
+      const width = 8 + rng() * 22 * (0.5 + 0.8 * normR);
+      strokes.push(makeStroke(pts, {
+        width, c1, c2, relief: 0.85,
+        start, dur: 0.35 + rng() * 0.35,
+      }, rng));
+    }
+
+    // 3. The Dark K (4.3 - 5.7s)
+    const kDefs = [
+      [[[CX - 58, CY - 108], [CX - 58, CY + 108]], 54, 4.30, 0.70],
+      [[[CX + 64, CY - 108], [CX - 14, CY + 2]],   48, 4.75, 0.55],
+      [[[CX - 6,  CY - 2],   [CX + 70, CY + 108]], 50, 5.10, 0.55],
+    ];
+    for (const [pts, w, st, du] of kDefs) {
+      strokes.push(makeStroke(pts, { width: w, c1: PAL.ink[1], c2: PAL.ink[3], relief: 0.94, start: st, dur: du, flat: true, noDry: true, easeType: "io" }, rng));
+      strokes.push(makeStroke(pts.map(p => [p[0] + 4, p[1] + 2]), { width: w * 0.58, c1: PAL.ink[0], c2: PAL.indigo[0], relief: 1.0, start: st + 0.08, dur: du * 0.85, flat: true, noDry: true, easeType: "io" }, rng));
+    }
+
+    // 4. Brushed word "kiln" (5.9 - 8.4s, baseline y=640, centered x=640)
+    const jitter = pts => pts.map(p => [p[0] + (rng() - 0.5) * 1.0, p[1] + (rng() - 0.5) * 1.0]);
+    const wordStrokes = [
+      // k
+      [[[526, 548], [526, 640]], 16, 5.90],
+      [[[570, 580], [532, 610]], 14, 6.18],
+      [[[542, 602], [574, 640]], 15, 6.46],
+      // i
+      [[[606, 582], [606, 640]], 15, 6.74],
+      [[[606, 554], [606, 562]], 15, 7.02],
+      // l
+      [[[642, 548], [642, 640]], 16, 7.30],
+      // n
+      [[[680, 582], [680, 640]], 15, 7.58],
+      [cubicPts([680, 598], [696, 574], [732, 576], [732, 640]), 15, 7.86],
+    ];
+    for (const [pts, w, st] of wordStrokes) {
+      const jp = jitter(pts);
+      strokes.push(makeStroke(jp, { width: w, c1: PAL.cream[1], c2: PAL.cream[2], relief: 1.0, start: st, dur: 0.46, flat: true, noDry: true, easeType: "io" }, rng));
+      strokes.push(makeStroke(jp.map(p => [p[0] - 1.5, p[1] - 1.5]), { width: w * 0.55, c1: PAL.cream[0], c2: PAL.yellow[2], relief: 1.0, start: st + 0.10, dur: 0.38, flat: true, noDry: true, easeType: "io" }, rng));
+    }
+
+    // 5. Sparks (6.0 - 9.4s): ~45 short fat dabs
+    for (let i = 0; i < 45; i++) {
+      const th = rng() * Math.PI * 2;
+      const r0 = 150 + rng() * 95;
+      const len = 22 + rng() * 48;
+      const sx = CX + Math.cos(th) * r0, sy = CY + Math.sin(th) * r0;
+      const upAng = -Math.PI * 0.5 + (rng() - 0.5) * 0.85;
+      const pts = [[sx, sy], [sx + Math.cos(upAng) * len * 0.5, sy + Math.sin(upAng) * len * 0.5], [sx + Math.cos(upAng) * len, sy + Math.sin(upAng) * len]];
+      const c1 = rng() < 0.35 ? PAL.yellow[2] : pick(PAL.yellow);
+      const c2 = pick(PAL.orange);
+      strokes.push(makeStroke(pts, { width: 3.5 + rng() * 3.5, c1, c2, relief: 0.95, start: 6.0 + rng() * 2.8, dur: 0.35 + rng() * 0.3 }, rng));
+    }
+
+    // Painted Progress Bar (7-bristle brush, y=698, x=44..1236)
+    const barPts = [];
+    for (let x = 44; x <= 1236; x += 10) barPts.push([x, 698]);
+    barStroke = makeStroke(barPts, { width: 10, c1: hexToRgb("#f1b232"), c2: hexToRgb("#d52f1f"), relief: 0.9, start: 0, dur: 1, flat: true, noDry: true, step: 10 }, rng);
+    barStroke.bristles = barStroke.bristles.slice(0, 7);
+  }
+
+  function resetCanvases() {
+    cCtx.fillStyle = "#140c08";
+    cCtx.fillRect(0, 0, colorCanvas.width, colorCanvas.height);
+    hCtx.fillStyle = "#404040";
+    hCtx.fillRect(0, 0, heightCanvas.width, heightCanvas.height);
+  }
+
+  function drawStrokeSegmentRange(st, toIdx, customColorFn) {
+    if (toIdx <= st.drawnIdx || st.poly.length < 2) return false;
+    cCtx.save(); hCtx.save();
+    cCtx.scale(S, S); hCtx.scale(S, S);
+    cCtx.lineCap = "round"; cCtx.lineJoin = "round";
+    hCtx.lineCap = "round"; hCtx.lineJoin = "round";
+
+    const maxP = st.poly.length - 1;
+    const fromI = Math.max(0, st.drawnIdx);
+    const endI = Math.min(maxP, toIdx);
+    for (const b of st.bristles) {
+      const dryIdx = Math.floor(b.dryOut * maxP);
+      if (fromI >= dryIdx) continue;
+      const bEnd = Math.min(endI, dryIdx);
+      for (let i = fromI; i < bEnd; i++) {
+        const p0 = st.poly[i], p1 = st.poly[i + 1];
+        const taper0 = st.flat ? 1 : (0.62 + 0.38 * smoothstep(0, 0.14, p0.u) - 0.22 * smoothstep(0.78, 1, p0.u));
+        const wob0 = b.wobbleAmp * Math.sin(p0.u * Math.PI * b.wobbleFreq + b.wobblePhase);
+        const wob1 = b.wobbleAmp * Math.sin(p1.u * Math.PI * b.wobbleFreq + b.wobblePhase);
+        const x0 = p0.x + p0.nx * (b.lat * taper0 + wob0);
+        const y0 = p0.y + p0.ny * (b.lat * taper0 + wob0);
+        const x1 = p1.x + p1.nx * (b.lat * taper0 + wob1);
+        const y1 = p1.y + p1.ny * (b.lat * taper0 + wob1);
+        const lw = b.w * taper0;
+
+        cCtx.strokeStyle = customColorFn ? customColorFn(p0.u) : b.col;
+        cCtx.lineWidth = lw;
+        cCtx.beginPath(); cCtx.moveTo(x0, y0); cCtx.lineTo(x1, y1); cCtx.stroke();
+
+        hCtx.strokeStyle = b.hCol;
+        hCtx.lineWidth = lw;
+        hCtx.beginPath(); hCtx.moveTo(x0, y0); hCtx.lineTo(x1, y1); hCtx.stroke();
+      }
+    }
+    cCtx.restore(); hCtx.restore();
+    st.drawnIdx = endI;
+    return true;
+  }
+
+  // WebGL v1 Relighting Renderer
+  let gl = glCanvas.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: REC_MODE });
+  let glProg = null, texColor = null, texHeight = null, uTime = null, uOrb = null, uRes = null, uTexel = null;
+  if (gl) {
+    const vs = `attribute vec2 p; varying vec2 vUv; void main(){ vUv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
+    const fs = `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform sampler2D uColor;
+      uniform sampler2D uHeight;
+      uniform float uTime;
+      uniform float uOrbStrength;
+      uniform vec2 uRes;
+      uniform vec2 uTexel;
+      void main() {
+        vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+        vec3 c = texture2D(uColor, uv).rgb;
+        float h = texture2D(uHeight, uv).r;
+        float hl = texture2D(uHeight, uv - vec2(uTexel.x, 0.0)).r;
+        float hr = texture2D(uHeight, uv + vec2(uTexel.x, 0.0)).r;
+        float hd = texture2D(uHeight, uv - vec2(0.0, uTexel.y)).r;
+        float hu = texture2D(uHeight, uv + vec2(0.0, uTexel.y)).r;
+        vec2 grad = vec2(hr - hl, hu - hd);
+        vec3 n = normalize(vec3(-grad * 4.2, 1.0));
+        float a = uTime * 0.5 + 0.7;
+        vec3 L = normalize(vec3(cos(a) * 0.8, sin(a) * 0.55 + 0.3, 0.6));
+        vec3 V = vec3(0.0, 0.0, 1.0);
+        vec3 H = normalize(L + V);
+        c *= 1.0 + (dot(n, L) - L.z) * 1.45;
+        c *= 0.8 + 0.4 * h;
+        float spec = pow(max(dot(n, H), 0.0), 64.0) * 0.5;
+        c += spec * (0.3 + c);
+        float weave = sin(uv.x * 1280.0 * 2.416) * sin(uv.y * 720.0 * 2.416);
+        float thin = 1.0 - smoothstep(0.24, 0.55, h);
+        c *= 1.0 + weave * 0.035 * thin;
+        vec2 dp = vec2((uv.x * 1280.0 - 640.0) / 250.0, (uv.y * 720.0 - 292.0) / 250.0);
+        float r2 = dot(dp, dp);
+        float pulse = uTime > 8.5 ? (1.0 + 0.08 * sin((uTime - 8.5) * 3.0)) : 1.0;
+        c += vec3(1.0, 0.42, 0.10) * exp(-r2 * 1.65) * 0.32 * uOrbStrength * pulse;
+        vec2 vc = uv - 0.5;
+        c *= 1.0 - dot(vc, vc) * 0.52;
+        float grain = fract(sin(dot(uv * uRes + uTime * 17.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        c += grain * 0.02;
+        c = pow(max(c, 0.0), vec3(0.96));
+        gl_FragColor = vec4(c, 1.0);
+      }`;
+    const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(glProg, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(glProg);
+    gl.useProgram(glProg);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(glProg, "p");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const mkTex = unit => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    };
+    texColor = mkTex(0);
+    texHeight = mkTex(1);
+    gl.uniform1i(gl.getUniformLocation(glProg, "uColor"), 0);
+    gl.uniform1i(gl.getUniformLocation(glProg, "uHeight"), 1);
+    uTime = gl.getUniformLocation(glProg, "uTime");
+    uOrb = gl.getUniformLocation(glProg, "uOrbStrength");
+    uRes = gl.getUniformLocation(glProg, "uRes");
+    uTexel = gl.getUniformLocation(glProg, "uTexel");
+  }
+
+  // Timeline state
+  let simTime = 0, simSpeed = 1, acc = 0, lastTs = null, dirtyTex = true, externalOverride = false;
+  let barTargetPct = 0, paintedBarChunks = 0;
+
+  const PCT_CURVE = [[0,0],[1.0,6],[2.2,22],[3.8,45],[5.0,58],[5.7,61],[7.2,86],[8.6,98.5],[9.1,100]];
+  function demoPctAt(t) {
+    for (let i = 0; i < PCT_CURVE.length - 1; i++) {
+      const [t0, p0] = PCT_CURVE[i], [t1, p1] = PCT_CURVE[i + 1];
+      if (t <= t1) return p0 + (p1 - p0) * ((t - t0) / (t1 - t0));
+    }
+    return 100;
+  }
+  function stageForTime(t) {
+    if (t >= 8.7) return "READY";
+    if (t >= 6.0) return "WARMING UP";
+    if (t >= 3.6) return "LOADING MODEL";
+    if (t >= 1.8) return "DETECTING GPU";
+    return "STARTING ENGINE";
+  }
+
+  function stepSim(dt) {
+    simTime += dt;
+    let changed = false;
+    if (!barRepaintDone && simTime >= 2.9) {
+      barRepaintDone = true;
+      barStroke.drawnIdx = 0;
+      paintedBarChunks = 0;
+    }
+    for (const st of strokes) {
+      if (simTime < st.start || st.drawnIdx >= st.poly.length - 1) continue;
+      const p = Math.min(1, (simTime - st.start) / st.dur);
+      const eased = st.easeType === "io"
+        ? (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2)
+        : (1 - Math.pow(1 - p, 2));
+      const idx = Math.floor(eased * (st.poly.length - 1));
+      if (drawStrokeSegmentRange(st, idx)) changed = true;
+    }
+    const pct = externalOverride ? barTargetPct : demoPctAt(simTime);
+    const barIdx = Math.floor((pct / 100) * (barStroke.poly.length - 1));
+    if (barIdx > paintedBarChunks) {
+      drawStrokeSegmentRange(barStroke, barIdx, u => mixRgb([241, 178, 50], [213, 47, 31], u, 0));
+      paintedBarChunks = barIdx;
+      changed = true;
+    }
+    if (!externalOverride) {
+      stageLabelEl.textContent = stageForTime(simTime);
+      stagePctEl.textContent = Math.round(pct) + "%";
+    }
+    if (changed) dirtyTex = true;
+  }
+
+  function uploadTextures() {
+    if (!gl || !dirtyTex) return;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texColor);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, colorCanvas);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texHeight);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, heightCanvas);
+    dirtyTex = false;
+  }
+
+  function renderFrame(lightTime) {
+    if (gl) {
+      uploadTextures();
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+      gl.uniform1f(uTime, lightTime);
+      gl.uniform1f(uOrb, smoothstep(1.3, 4.4, simTime));
+      gl.uniform2f(uRes, glCanvas.width, glCanvas.height);
+      gl.uniform2f(uTexel, 1.1 / DW, 1.1 / DH);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    } else {
+      const ctx2 = glCanvas.getContext("2d");
+      ctx2.drawImage(colorCanvas, 0, 0, glCanvas.width, glCanvas.height);
+    }
+  }
+
+  function seek(t) {
+    buildScene();
+    resetCanvases();
+    simTime = 0;
+    const steps = Math.max(1, Math.round(t * 24));
+    for (let i = 0; i < steps; i++) stepSim(1 / 24);
+    dirtyTex = true;
+    renderFrame(t);
+  }
+  function setSpeed(x) { simSpeed = Math.max(0.25, Math.min(8, Number(x) || 1)); }
+  function setStage(label, pct) {
+    externalOverride = true;
+    stageLabelEl.textContent = String(label || "").toUpperCase();
+    barTargetPct = Math.max(0, Math.min(100, Number(pct) || 0));
+    stagePctEl.textContent = Math.round(barTargetPct) + "%";
+  }
+  window.kilnSplash = { seek, setSpeed, setStage };
+  window.seek = seek;
+  window.setSpeed = setSpeed;
+  window.setStage = setStage;
+
+  buildScene();
+  resetCanvases();
+  if (REDUCED_MOTION) {
+    seek(10);
+    stageLabelEl.textContent = "READY";
+    stagePctEl.textContent = "100%";
+  }
+
+  function tick(ts) {
+    if (document.hidden) { lastTs = ts; requestAnimationFrame(tick); return; }
+    if (lastTs === null) lastTs = ts;
+    const frameDt = Math.min(0.1, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (!REDUCED_MOTION && !REC_MODE) {
+      const t0 = performance.now();
+      acc += frameDt * simSpeed;
+      while (acc >= 1 / 24) {
+        if (simTime < 10.2) stepSim(1 / 24);
+        acc -= 1 / 24;
+      }
+      renderFrame(simTime + acc);
+      if (performance.now() - t0 > 18 && S > 1) {
+        allocOffscreen(1);
+        seek(simTime);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  if (!REC_MODE) requestAnimationFrame(tick);
+  replayBtn.addEventListener("click", () => { externalOverride = false; simSpeed = 1; seek(0); });
+  document.addEventListener("keydown", e => {
+    if (DEV_MODE && e.key.toLowerCase() === "r") { externalOverride = false; simSpeed = 1; seek(0); }
+    if (e.key === "Escape") { window.parent?.postMessage({ type: "kiln-splash-skip" }, "*"); }
+  });
+})();
+</script>
+</body>
+</html>
