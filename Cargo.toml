@@ -2,6 +2,7 @@
 name = "kiln"
 version = "0.1.0"
 edition = "2021"
+authors = ["Shreyash Naik"]
 description = "Local LLM runner & built-in QLoRA fine-tuning studio — fast, GPU-aware, zero-bloat."
 
 [lib]
