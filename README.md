@@ -15,12 +15,16 @@
 - **QLoRA Studio & Benchmarks**: Guided QLoRA Doctor + 1-click setup, synthetic Q&A dataset generator, chat-template previewer, QLoRA Forge with live loss curve & GGUF export, Base vs LoRA side-by-side eval, and hardware speed benchmarks.
 - **Low-Resource Wake-on-Demand Lifecycle**: Zero Windows auto-start, adaptive visibility-aware UI polling, Win32 working-set RAM trim on focus loss, and automatic idle VRAM unload (`5 min` / `3 min` Eco) + both **OpenAI (`/v1/*`)** and **Ollama (`/api/*`)** APIs.
 
-## Installation & Windows SmartScreen Note
+## 1-Click Plug & Play Install (`v0.01`)
+1. Download **`kiln-studio-setup-v0.01.exe`** from [Releases](https://github.com/shreyashnaik0504/kiln-studio/releases/tag/v0.01).
+2. Double-click the `.exe` — it installs `kiln Studio` + `kiln` CLI, creates Desktop & Start Menu shortcuts, and launches automatically.
+3. **SmartScreen Note**: Unsigned local Rust binaries may trigger Windows Defender SmartScreen on first launch ("Windows protected your PC"). Click **More info -> Run anyway**.
+
+## Build from Source
 1. Build or run the installer script:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\installer\install_kiln_studio.ps1 -BuildFromSource
    ```
-2. **SmartScreen Note**: Unsigned local Rust binaries may trigger Windows Defender SmartScreen on first launch ("Windows protected your PC"). Click **More info -> Run anyway** after verifying you built or downloaded the binary from this repository.
 
 ## Development & Tests
 ```powershell
