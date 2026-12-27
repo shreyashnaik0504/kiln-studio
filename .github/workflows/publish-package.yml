@@ -1,0 +1,39 @@
+name: Publish GitHub Package
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-npm-wrapper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://npm.pkg.github.com'
+      - name: Create package manifest
+        run: |
+          cat << 'EOF' > package.json
+          {
+            "name": "@shreyashnaik0504/kiln-studio",
+            "version": "1.0.0",
+            "description": "kiln Studio v1 — 100% local Rust + llama.cpp AI workstation, Hybrid RAG & QLoRA Forge for Windows",
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/shreyashnaik0504/kiln-studio.git"
+            },
+            "license": "SEE LICENSE IN LICENSE",
+            "homepage": "https://github.com/shreyashnaik0504/kiln-studio/releases/tag/v1"
+          }
+          EOF
+      - name: Publish to GitHub Packages
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
