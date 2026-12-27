@@ -15,3 +15,4 @@ pub mod runtime;
 pub mod server;
 pub mod trainer;
 pub mod voice;
+pub mod workspace_agent;

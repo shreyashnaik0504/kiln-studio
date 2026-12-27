@@ -1,8 +1,8 @@
 use crate::hardware::HardwareProfile;
 use crate::registry::KilnPaths;
 use crate::runner::{
-    default_ngl, resolve_local_model, resolve_lora_path, spawn_llama_server, stream_completion,
-    ChatMessage,
+    default_ngl, resolve_local_model, resolve_lora_path, spawn_llama_server_compressed,
+    stream_completion, ChatMessage,
 };
 use crate::runtime::{ensure_runtime_ready, RuntimeBackend};
 use chrono::Utc;
@@ -20,6 +20,7 @@ pub struct BenchOptions {
     pub max_tokens: u32,
     pub ctx_size: u32,
     pub backend: String,
+    pub vram_compression: String,
     pub quiet: bool,
 }
 
@@ -76,7 +77,8 @@ pub fn run_benchmark(
     let baseline_free_mb = hw.gpu.as_ref().map(|g| g.vram_free_mb);
 
     let load_start = Instant::now();
-    let guard = spawn_llama_server(
+    let vram_free = hw.gpu.as_ref().map(|g| g.vram_free_mb as f64 / 1024.0);
+    let guard = spawn_llama_server_compressed(
         &runtime,
         &model,
         lora_path.as_deref(),
@@ -84,6 +86,8 @@ pub fn run_benchmark(
         ngl,
         paths,
         opts.quiet,
+        &opts.vram_compression,
+        vram_free,
     )?;
     let load_time_ms = load_start.elapsed().as_millis();
 

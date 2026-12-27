@@ -40,6 +40,7 @@ enum UserEvent {
     ToggleMini,
     HideMini,
     DragMini,
+    TrimMemory,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -215,7 +216,22 @@ pub fn launch_desktop_window(
     let mini_url = format!("{url}/?mini=1");
     let token_json = serde_json::to_string(&server.api_token).unwrap_or_else(|_| "\"\"".into());
 
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-background-networking --disable-gpu-shader-disk-cache --js-flags=--optimize-for-size",
+        );
+    }
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let trim_proxy = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        let _ = trim_proxy.send_event(UserEvent::TrimMemory);
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            let _ = trim_proxy.send_event(UserEvent::TrimMemory);
+        }
+    });
     let tray_proxy = event_loop.create_proxy();
     TrayIconEvent::set_event_handler(Some(move |event| {
         let _ = tray_proxy.send_event(UserEvent::TrayIcon(event));
@@ -371,11 +387,7 @@ pub fn launch_desktop_window(
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::WindowEvent {
-                window_id,
-                event: WindowEvent::Focused(false),
-                ..
-            } if window_id == main_id => {
+            Event::UserEvent(UserEvent::TrimMemory) => {
                 trim_working_set();
             }
             Event::WindowEvent {

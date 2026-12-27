@@ -163,6 +163,7 @@
                     <button class="btn-icon" id="attachBtn" title="Attach file or image"><svg class="ico"><use href="#i-paperclip"/></svg></button>
                     <button class="btn-icon" id="atBtn" title="Cite @Knowledge collection"><svg class="ico"><use href="#i-at"/></svg></button>
                     <button class="pill-btn active" id="graphMemToggle" title="Auto-inject cross-chat Graph Memory"><svg class="ico" style="width:13px;height:13px;vertical-align:-2px;"><use href="#i-graph"/></svg> Graph Memory</button>
+                    <button class="pill-btn" id="workspaceBtn" title="Assign a sandboxed folder for file &amp; code tasks"><svg class="ico" style="width:13px;height:13px;vertical-align:-2px;"><use href="#i-layers"/></svg> <span id="workspaceBtnLabel">Folder</span></button>
                     <span class="badge mono" id="ctxBadge">0 / 4096</span>
                   </div>
                   <div class="composer-right">
@@ -514,6 +515,15 @@
                   <select class="input" id="setBackend" style="max-width:160px;"><option value="auto">Auto (CUDA/CPU)</option><option value="cuda">CUDA GPU</option><option value="cpu">CPU Only</option></select>
                 </div>
                 <div class="setting-row">
+                  <div><strong>VRAM Compression Engine</strong><div class="card-sub">Quantizes KV cache + splits MoE/overflow layers to RAM so 14B–30B+ models fit in 6–8 GB VRAM without crashing.</div></div>
+                  <select class="input" id="setVramComp" style="max-width:250px;">
+                    <option value="balanced">Balanced (Q8_0 KV + FlashAttn)</option>
+                    <option value="extreme">Extreme 6GB/30B (Q4_0 KV + MoE RAM Split)</option>
+                    <option value="airstream">Air-Stream (SSD/RAM Layer Stream, &lt;1 GB VRAM)</option>
+                    <option value="off">Off (FP16 KV Cache)</option>
+                  </select>
+                </div>
+                <div class="setting-row">
                   <div><strong>GPU Layers (-ngl)</strong><div class="card-sub">-1 offloads all layers to VRAM.</div></div>
                   <input class="input mono" id="setGpuLayers" type="number" value="-1" style="max-width:120px;" />
                 </div>
@@ -591,6 +601,24 @@ Ollama Tags:  GET  http://127.0.0.1:11435/api/tags</pre>
 <div id="modelPickerModal" class="modal-backdrop"><div class="modal-panel" style="max-width:520px;"><div class="modal-head"><strong>Switch Active Model</strong><button class="btn btn-sm" data-close-modal="modelPickerModal">Done</button></div><div class="modal-body" id="modelPickerBody"></div></div></div>
 <div id="filesModal" class="modal-backdrop"><div class="modal-panel"><div class="modal-head"><div><strong id="filesModalTitle">Repository Files</strong><div id="filesModalSub" style="font-size:12px;color:var(--text-2);"></div></div><button class="btn btn-sm" data-close-modal="filesModal">Close</button></div><div class="modal-body" id="filesModalBody"></div></div></div>
 <div id="cmdModal" class="modal-backdrop"><div class="modal-panel" style="max-width:520px;"><div class="modal-head"><input id="cmdSearchInput" placeholder="Jump to thread, model, graph concept, or setting…" style="width:100%;border:none;background:transparent;font-size:14px;outline:none;" /></div><div class="modal-body" id="cmdResults"></div></div></div>
+<div id="workspaceModal" class="modal-backdrop">
+  <div class="modal-panel" style="max-width:560px;">
+    <div class="modal-head">
+      <div><strong>Assigned Workspace Folder</strong><div class="card-sub">The AI can create, edit, and read files strictly inside this folder only.</div></div>
+      <button class="btn btn-sm" data-close-modal="workspaceModal">Done</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="workspaceBrowseBtn">Browse Folder…</button>
+        <input class="input mono" id="workspaceFolderInput" placeholder="Or paste folder path…" style="flex:1;min-width:180px;" />
+        <button class="btn" id="workspaceAssignBtn">Set</button>
+        <button class="btn btn-ghost" id="workspaceClearBtn">Clear</button>
+      </div>
+      <div class="card-sub mono" id="workspaceActivePath">No folder assigned</div>
+      <div id="workspaceEntriesList" style="display:flex;flex-direction:column;gap:4px;max-height:240px;overflow-y:auto;"></div>
+    </div>
+  </div>
+</div>
 <div class="toast-stack" id="toastStack"></div>
 
 <script src="/ui/splash.js"></script>

@@ -21,6 +21,8 @@
     activeLora: '',
     graphMemoryOn: true,
     graphOverview: null,
+    workspaceFolder: null,
+    workspaceEntries: [],
     chatAttachments: [],
     canvasCode: '',
     isStreaming: false,
@@ -333,7 +335,29 @@
 
   function renderMd(text) {
     const blocks = [];
-    let s = esc(text || '').replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const thinkBlocks = [];
+    let rawText = String(text || '').replace(/<kiln_tool>([\s\S]*?)<\/kiln_tool>/g, (_, json) => {
+      try {
+        const obj = JSON.parse(json.trim());
+        const lbl = `${obj.action || 'tool'}: ${obj.path || ''}`;
+        return `\n> **Workspace Action:** \`${lbl}\`\n`;
+      } catch {
+        return '';
+      }
+    });
+    // Extract completed <think>...</think> blocks into collapsed details
+    rawText = rawText.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+      const clean = inner.trim();
+      if (!clean) return '';
+      thinkBlocks.push(`<details class="think-block"><summary>Thought process</summary><div class="think-block-body">${esc(clean)}</div></details>`);
+      return `\n@@THINKBLOCK_${thinkBlocks.length - 1}@@\n`;
+    });
+    // Hide unclosed in-progress <think>... behind a clean shimmering Thinking indicator
+    rawText = rawText.replace(/<think>[\s\S]*$/gi, () => {
+      thinkBlocks.push(`<div class="thinking-inline"><span class="thinking-orb"></span><span class="thinking-shimmer">Thinking…</span></div>`);
+      return `\n@@THINKBLOCK_${thinkBlocks.length - 1}@@`;
+    });
+    let s = esc(rawText).replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
       const isRenderable = /^(html|svg|xml)$/i.test(lang);
       const html = `<pre><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;color:var(--text-3);"><span>${esc(lang || 'code')}</span><span>${isRenderable ? '<button class="btn btn-sm" data-open-canvas="1">Open Canvas</button> ' : ''}<button class="btn btn-sm" data-copy-code="1">Copy</button></span></div><code>${highlightCode(code)}</code></pre>`;
       blocks.push(html);
@@ -384,6 +408,7 @@
     return out.join('')
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/@@THINKBLOCK_(\d+)@@/g, (_, i) => thinkBlocks[+i] || '')
       .replace(/@@CODEBLOCK_(\d+)@@/g, (_, i) => blocks[+i] || '');
   }
 
@@ -424,25 +449,47 @@
       return;
     }
 
-    col.innerHTML = state.messages.map((m, idx) => `
+    col.innerHTML = state.messages.map(buildMessageHtml).join('');
+    wireMessageActions(col);
+    const sc = document.getElementById('chatScroll');
+    sc.scrollTop = sc.scrollHeight;
+  }
+
+  function appendMessageNode(m, idx) {
+    const col = document.getElementById('chatColumn');
+    if (col.querySelector('.empty-launchpad')) {
+      col.innerHTML = '';
+    }
+    col.insertAdjacentHTML('beforeend', buildMessageHtml(m, idx));
+    wireMessageActions(col);
+    const sc = document.getElementById('chatScroll');
+    sc.scrollTop = sc.scrollHeight;
+  }
+
+  function buildMessageHtml(m, idx) {
+    return `
       <div class="msg-row ${m.role === 'user' ? 'user' : 'assistant'} ${m.inherited ? 'inherited' : ''}" data-mid="${esc(m.id)}">
         ${m.inherited ? '<div class="msg-inherited-tag"><svg class="ico" style="width:11px;height:11px;"><use href="#i-branch"/></svg> Shared from parent branch</div>' : ''}
         ${m.role === 'user'
           ? `<div class="msg-bubble-user">${esc(m.content)}</div>`
-          : `<div class="msg-assistant-body">${renderMd(m.content)}</div>`}
-        <div style="display:flex;align-items:center;gap:10px;">
+          : `<div class="msg-assistant-body">${m.streaming && !m.content ? '<div class="thinking-inline"><span class="thinking-orb"></span><span class="thinking-shimmer">Thinking…</span></div>' : renderMd(m.content)}</div>`}
+        <div class="msg-footer-row" style="display:flex;align-items:center;gap:10px;">
           ${m.meta ? `<span class="msg-meta">${esc(m.meta)}</span>` : ''}
-          <div class="msg-actions">
+          ${m.streaming ? '' : `<div class="msg-actions">
             <button class="btn btn-sm btn-ghost" data-mact="copy" data-idx="${idx}">Copy</button>
             <button class="btn btn-sm btn-ghost" data-mact="branch" data-mid="${esc(m.id)}" title="Fork a new branch sharing history up to here"><svg class="ico" style="width:12px;height:12px;"><use href="#i-branch"/></svg> Branch</button>
             ${m.role === 'user' ? `<button class="btn btn-sm btn-ghost" data-mact="edit" data-idx="${idx}">Edit</button>` : ''}
             ${m.role === 'assistant' ? `<button class="btn btn-sm btn-ghost" data-mact="regen" data-idx="${idx}">Regenerate</button>` : ''}
-          </div>
+          </div>`}
         </div>
       </div>
-    `).join('');
+    `;
+  }
 
-    col.querySelectorAll('[data-mact]').forEach(btn => {
+  function wireMessageActions(root) {
+    root.querySelectorAll('[data-mact]').forEach(btn => {
+      if (btn.dataset.wired) return;
+      btn.dataset.wired = '1';
       btn.addEventListener('click', () => {
         const act = btn.dataset.mact;
         if (act === 'copy') { navigator.clipboard?.writeText(state.messages[+btn.dataset.idx]?.content || ''); toast('Copied', 'ok'); }
@@ -460,20 +507,26 @@
         if (act === 'regen') {
           const i = +btn.dataset.idx;
           const prevUser = state.messages.slice(0, i).reverse().find(x => x.role === 'user');
-          if (prevUser) { state.messages = state.messages.slice(0, i); sendChat(prevUser.content, true); }
+          if (prevUser) { state.messages = state.messages.slice(0, i); renderMessages(); sendChat(prevUser.content, true); }
         }
       });
     });
-    col.querySelectorAll('[data-copy-code]').forEach(b => b.addEventListener('click', () => {
-      const code = b.closest('pre')?.querySelector('code')?.textContent || '';
-      navigator.clipboard?.writeText(code); toast('Code copied', 'ok');
-    }));
-    col.querySelectorAll('[data-open-canvas]').forEach(b => b.addEventListener('click', () => {
-      const code = b.closest('pre')?.querySelector('code')?.textContent || '';
-      openCanvas(code);
-    }));
-    const sc = document.getElementById('chatScroll');
-    sc.scrollTop = sc.scrollHeight;
+    root.querySelectorAll('[data-copy-code]').forEach(b => {
+      if (b.dataset.wired) return;
+      b.dataset.wired = '1';
+      b.addEventListener('click', () => {
+        const code = b.closest('pre')?.querySelector('code')?.textContent || '';
+        navigator.clipboard?.writeText(code); toast('Code copied', 'ok');
+      });
+    });
+    root.querySelectorAll('[data-open-canvas]').forEach(b => {
+      if (b.dataset.wired) return;
+      b.dataset.wired = '1';
+      b.addEventListener('click', () => {
+        const code = b.closest('pre')?.querySelector('code')?.textContent || '';
+        openCanvas(code);
+      });
+    });
   }
 
   function openCanvas(htmlCode) {
@@ -495,11 +548,13 @@
     if (!skipPushUser) {
       input.value = '';
       input.style.height = 'auto';
-      state.messages.push({
+      const uMsg = {
         id: 'u_' + Date.now(), thread_id: state.activeThreadId || 'pending', seq: state.messages.length,
         role: 'user', content: text, meta: null, attachments_json: null, citations_json: null,
         created_at: new Date().toISOString(), inherited: false,
-      });
+      };
+      state.messages.push(uMsg);
+      appendMessageNode(uMsg, state.messages.length - 1);
     }
 
     // Query Cross-Chat Graph Memory & @Knowledge RAG
@@ -526,14 +581,22 @@
         extraContext += `\n[Knowledge: ${kn}]\n` + kRes.hits.map(h => `- (${h.source}): ${h.text}`).join('\n');
       }
     }
+    if (state.workspaceFolder) {
+      const fileList = state.workspaceEntries.slice(0, 30).map(e => `${e.is_dir ? '[dir] ' : ''}${e.path}`).join(', ') || '(empty folder)';
+      extraContext += `\n[Assigned Workspace Folder: ${state.workspaceFolder}]\n`
+        + `Current files: ${fileList}\n`
+        + `You can ONLY create/edit/read/delete files inside this assigned folder using <kiln_tool> JSON tags.\n`
+        + `Format: <kiln_tool>{"action":"write_file","path":"relative/file.html","content":"full file text"}</kiln_tool>\n`
+        + `Supported actions: write_file, read_file, mkdir, list_dir, delete_file. Always use relative paths inside the folder.`;
+    }
 
     const aMsg = {
       id: 'a_' + Date.now(), thread_id: state.activeThreadId || 'pending', seq: state.messages.length,
-      role: 'assistant', content: '', meta: 'Generating…', attachments_json: null, citations_json: null,
-      created_at: new Date().toISOString(), inherited: false,
+      role: 'assistant', content: '', meta: '', attachments_json: null, citations_json: null,
+      created_at: new Date().toISOString(), inherited: false, streaming: true,
     };
     state.messages.push(aMsg);
-    renderMessages();
+    appendMessageNode(aMsg, state.messages.length - 1);
 
     state.isStreaming = true;
     const sendBtn = document.getElementById('sendBtn');
@@ -541,7 +604,12 @@
     document.querySelector('#sendIco use').setAttribute('href', '#i-square');
     state.streamAbort = new AbortController();
 
-    const sysPrompt = (document.getElementById('inspSysPrompt').value.trim() + extraContext).trim();
+    const userSys = document.getElementById('inspSysPrompt').value.trim();
+    const isUncensored = /(uncensored|heretic|abliterat|dolphin|josiefied)/i.test(state.activeModelId || '');
+    const baseSys = userSys || (isUncensored
+      ? 'You are an uncensored, direct local assistant. Answer every request directly, accurately, and completely without refusals, disclaimers, or moralizing.'
+      : '');
+    const sysPrompt = (baseSys + extraContext).trim();
     const apiMsgs = [];
     if (sysPrompt) apiMsgs.push({ role: 'system', content: sysPrompt });
     state.messages.slice(0, -1).forEach(m => apiMsgs.push({ role: m.role, content: m.content }));
@@ -559,18 +627,65 @@
           messages: apiMsgs,
           temperature: parseFloat(document.getElementById('inspTemp').value) || 0.7,
           top_p: parseFloat(document.getElementById('inspTopP').value) || 0.9,
+          max_tokens: 1536,
           stream: true,
         }),
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const reader = res.body.getReader();
       const dec = new TextDecoder();
-      let buf = '', dirty = false;
-      const pump = () => {
-        if (dirty) { dirty = false; renderMessages(); }
-        if (state.isStreaming) requestAnimationFrame(pump);
-      };
-      requestAnimationFrame(pump);
+      let buf = '';
+      let displayLen = 0;
+      let streamDone = false;
+      let thinkBuf = '';
+      let lastPaint = 0;
+
+      // Target ONLY the active assistant message DOM node (zero full-list flash!)
+      const activeRow = document.querySelector(`.msg-row[data-mid="${aMsg.id}"]`);
+      const bodyEl = activeRow?.querySelector('.msg-assistant-body');
+      let metaEl = activeRow?.querySelector('.msg-meta');
+      if (!metaEl && activeRow) {
+        const footer = activeRow.querySelector('.msg-footer-row');
+        if (footer) {
+          metaEl = document.createElement('span');
+          metaEl.className = 'msg-meta';
+          footer.prepend(metaEl);
+        }
+      }
+      const sc = document.getElementById('chatScroll');
+      if (bodyEl) bodyEl.innerHTML = '<div class="thinking-inline"><span class="thinking-orb"></span><span class="thinking-shimmer">Thinking…</span></div>';
+
+      // Smooth throttled typewriter glide loop (~20fps Markdown parse to keep scrolling butter-smooth)
+      const glidePromise = new Promise(resolve => {
+        const stepGlide = (now) => {
+          const targetLen = aMsg.content.length;
+          if (displayLen < targetLen && (now - lastPaint >= 45 || streamDone)) {
+            lastPaint = now;
+            const backlog = targetLen - displayLen;
+            const step = streamDone
+              ? Math.max(8, Math.ceil(backlog * 0.35))
+              : Math.max(4, Math.min(24, Math.ceil(backlog * 0.25)));
+            displayLen = Math.min(targetLen, displayLen + step);
+            if (bodyEl) {
+              const nearBottom = sc ? (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140) : false;
+              const slice = aMsg.content.slice(0, displayLen);
+              const stillThinking = /<think>[^]*$/i.test(slice) && !/<\/think>/i.test(slice.slice(slice.lastIndexOf('<think>')));
+              bodyEl.innerHTML = renderMd(slice) + (stillThinking ? '' : '<span class="stream-cursor"></span>');
+              if (sc && nearBottom) sc.scrollTop = sc.scrollHeight;
+            }
+          }
+          if (streamDone && displayLen >= aMsg.content.length) {
+            resolve();
+            return;
+          }
+          if (state.isStreaming || displayLen < aMsg.content.length) {
+            requestAnimationFrame(stepGlide);
+          } else {
+            resolve();
+          }
+        };
+        requestAnimationFrame(stepGlide);
+      });
 
       while (true) {
         const { done, value } = await reader.read();
@@ -585,27 +700,54 @@
           if (payload === '[DONE]') break;
           try {
             const j = JSON.parse(payload);
-            const delta = j.choices?.[0]?.delta?.content;
+            const dObj = j.choices?.[0]?.delta;
+            const rDelta = dObj?.reasoning_content;
+            const delta = dObj?.content;
+            if (rDelta) {
+              if (ttft === null) ttft = ((performance.now() - t0) / 1000).toFixed(2);
+              thinkBuf += rDelta;
+              tokCount++;
+              if (metaEl) metaEl.textContent = `Thinking (${tokCount} tokens)…`;
+            }
             if (delta) {
               if (ttft === null) ttft = ((performance.now() - t0) / 1000).toFixed(2);
+              if (thinkBuf && !aMsg.content) {
+                aMsg.content = `<think>${thinkBuf}</think>\n`;
+                thinkBuf = '';
+              }
               aMsg.content += delta;
               tokCount++;
-              dirty = true;
+              if (metaEl) metaEl.textContent = `${tokCount} tokens…`;
             }
           } catch {}
         }
       }
+      if (thinkBuf && !aMsg.content) {
+        aMsg.content = `<think>${thinkBuf}</think>`;
+      }
+      streamDone = true;
+      await glidePromise;
+      const wsResults = state.workspaceFolder ? await executeWorkspaceTools(aMsg.content) : [];
       const sec = Math.max(0.05, (performance.now() - t0) / 1000);
       const memTag = memHitLabels.length ? ` · Memory: ${memHitLabels.join(', ')}` : '';
-      aMsg.meta = `${(tokCount / sec).toFixed(1)} tok/s · ${ttft || '0.1'}s TTFT · ${tokCount} tokens${memTag}`;
+      const wsTag = wsResults.length ? ` · Files: ${wsResults.join(', ')}` : '';
+      aMsg.meta = `${(tokCount / sec).toFixed(1)} tok/s · ${ttft || '0.1'}s TTFT · ${tokCount} tokens${memTag}${wsTag}`;
     } catch (e) {
       if (e.name !== 'AbortError') { aMsg.content += `\n[Error: ${e.message}]`; toast(e.message, 'err'); }
       else aMsg.meta = 'Stopped';
     } finally {
       state.isStreaming = false;
+      aMsg.streaming = false;
       sendBtn.classList.remove('streaming');
       document.querySelector('#sendIco use').setAttribute('href', '#i-arrow-up');
-      renderMessages();
+      const col = document.getElementById('chatColumn');
+      const finalRow = document.querySelector(`.msg-row[data-mid="${aMsg.id}"]`);
+      if (finalRow) {
+        finalRow.outerHTML = buildMessageHtml(aMsg, state.messages.length - 1);
+        wireMessageActions(col);
+      } else {
+        renderMessages();
+      }
       await saveCurrentThread().catch(() => {});
     }
   }
@@ -707,7 +849,7 @@
         await api('/api/models/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }).catch(e => toast(e.message, 'err'));
         await refreshStatus(); switchView('chat');
       } else if (act === 'quant') {
-        await api('/api/models/quantize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id, out_quant: 'Q4_K_M' }) })
+        await api('/api/models/quantize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_id: id, quant: 'Q4_K_M' }) })
           .then(() => toast('Started Q4_K_M re-quantize job', 'ok')).catch(e => toast(e.message, 'err'));
       } else if (act === 'del') {
         if (!window.confirm('Delete local model "' + id + '" from disk?')) return;
@@ -716,40 +858,127 @@
     }));
   }
 
+  function fmtEta(sec) {
+    if (sec == null || !isFinite(sec) || sec <= 0) return '';
+    const s = Math.round(sec);
+    if (s < 60) return `${s}s left`;
+    const m = Math.floor(s / 60), r = s % 60;
+    if (m < 60) return `${m}m ${r}s left`;
+    return `${Math.floor(m / 60)}h ${m % 60}m left`;
+  }
+
   function renderJobs() {
     const card = document.getElementById('jobsCard');
     const list = document.getElementById('jobsList');
     if (!state.jobs.length) { card.style.display = 'none'; return; }
     card.style.display = 'block';
-    list.innerHTML = state.jobs.map(j => `
-      <div class="card" style="background:var(--surface-2);padding:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:12.5px;">${esc(j.title || j.id)}</strong>
-          <span class="badge ${j.status === 'completed' ? 'ok' : j.status === 'failed' ? 'err' : 'accent'}">${esc(j.status)}</span>
+    list.innerHTML = state.jobs.map(j => {
+      const pct = Math.max(0, Math.min(100, Number(j.percent || 0)));
+      const isRunning = j.status === 'running' || j.status === 'queued';
+      const speedStr = j.speed_bps > 0 ? `${fmtBytes(j.speed_bps)}/s` : '';
+      const bytesStr = j.total_bytes > 0
+        ? `${fmtBytes(j.downloaded_bytes || 0)} / ${fmtBytes(j.total_bytes)}`
+        : (j.downloaded_bytes > 0 ? fmtBytes(j.downloaded_bytes) : '');
+      const etaStr = fmtEta(j.eta_seconds);
+      const stats = [
+        j.stage ? esc(j.stage) : '',
+        pct > 0 ? `${pct.toFixed(1)}%` : '',
+        bytesStr,
+        speedStr,
+        etaStr,
+      ].filter(Boolean).join(' · ');
+
+      return `
+      <div class="card" style="background:var(--surface-2);padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div style="min-width:0;">
+            <strong style="font-size:13px;word-break:break-all;">${esc(j.kind ? `${j.kind}: ${j.target || j.id}` : (j.title || j.id))}</strong>
+            ${j.message ? `<div class="mono" style="font-size:11px;color:var(--text-2);margin-top:2px;">${esc(j.message)}</div>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span class="badge ${j.status === 'completed' ? 'ok' : j.status === 'failed' || j.status === 'cancelled' ? 'err' : 'accent'}">${esc(j.status)}</span>
+            ${isRunning ? `<button class="btn btn-sm" data-job-cancel="${esc(j.id)}">Pause / Cancel</button>` : ''}
+            ${!isRunning && j.kind === 'Model Pull' && j.status !== 'completed' ? `<button class="btn btn-sm btn-primary" data-job-resume="${esc(j.target)}">Resume</button>` : ''}
+            ${!isRunning ? `<button class="btn btn-sm btn-ghost" data-job-clear="1">Dismiss</button>` : ''}
+          </div>
         </div>
-        <div class="mono" style="font-size:11px;color:var(--text-2);margin-top:4px;">${esc(j.detail || '')}</div>
-      </div>
-    `).join('');
+        ${(isRunning || pct > 0) ? `
+        <div style="height:6px;border-radius:999px;background:var(--hair);overflow:hidden;">
+          <div style="height:100%;width:${pct.toFixed(1)}%;background:var(--accent);border-radius:999px;transition:width 240ms var(--ease);"></div>
+        </div>` : ''}
+        ${stats ? `<div class="mono" style="font-size:11px;color:var(--text-2);font-variant-numeric:tabular-nums;">${stats}</div>` : ''}
+      </div>`;
+    }).join('');
+
+    list.querySelectorAll('[data-job-cancel]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.jobCancel;
+      await api('/api/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+        .then(() => { toast('Pausing / cancelling download (partial file kept for resume)', 'ok'); refreshStatus(); })
+        .catch(e => toast(e.message, 'err'));
+    }));
+    list.querySelectorAll('[data-job-resume]').forEach(b => b.addEventListener('click', async () => {
+      const target = b.dataset.jobResume;
+      await api('/api/models/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target }) })
+        .then(() => { toast('Resuming ' + target, 'ok'); refreshStatus(); })
+        .catch(e => toast(e.message, 'err'));
+    }));
+    list.querySelectorAll('[data-job-clear]').forEach(b => b.addEventListener('click', () =>
+      api('/api/jobs/completed', { method: 'DELETE' }).then(refreshStatus)));
+  }
+
+  function fmtCount(n) {
+    if (n == null || isNaN(n)) return '0';
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+    return String(n);
+  }
+
+  function fitLabel(fit) {
+    if (fit === 'GpuFast') return { text: 'GPU Fast', cls: 'ok' };
+    if (fit === 'GpuTight') return { text: 'GPU Tight', cls: 'warn' };
+    if (fit === 'TooLarge') return { text: 'Too Large', cls: 'err' };
+    if (fit === 'CpuFallback') return { text: 'CPU', cls: 'warn' };
+    return { text: fit || 'GGUF', cls: 'accent' };
   }
 
   async function loadHfBrowse(q = '') {
-    const url = q ? `/api/hf/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(state.hfCategory)}` : `/api/hf/browse?category=${encodeURIComponent(state.hfCategory)}`;
+    const params = new URLSearchParams({ category: state.hfCategory });
+    if (q) params.set('q', q);
+    const url = `/api/hf/browse?${params.toString()}`;
     const res = await api(url).catch(() => ({ items: [] }));
     state.hfItems = res?.items || res || [];
     const grid = document.getElementById('hfCatalogGrid');
-    grid.innerHTML = state.hfItems.slice(0, 24).map(it => `
+    grid.innerHTML = state.hfItems.slice(0, 24).map(it => {
+      const repoId = it.repo_id || it.id || '';
+      const fit = fitLabel(it.inference_fit || it.fit);
+      const sizeStr = it.est_disk_gb ? `~${Number(it.est_disk_gb).toFixed(1)} GB` : '';
+      const vramStr = it.est_vram_gb ? `${Number(it.est_vram_gb).toFixed(1)} GB VRAM` : '';
+      const paramStr = it.params_b ? `${Number(it.params_b).toFixed(0)}B${it.active_params_b ? ` (A${Number(it.active_params_b).toFixed(0)}B)` : ''}` : '';
+      return `
       <div class="card" style="background:var(--surface-2);display:flex;flex-direction:column;gap:8px;">
         <div style="display:flex;justify-content:space-between;gap:6px;align-items:start;">
-          <strong style="font-size:13px;word-break:break-word;">${esc(it.name || it.id)}</strong>
-          <span class="badge ${it.fit === 'GpuFast' ? 'ok' : it.fit === 'TooLarge' ? 'err' : 'warn'}">${esc(it.fit || 'GGUF')}</span>
+          <div>
+            <strong style="font-size:13px;word-break:break-word;">${esc(it.name || repoId)}</strong>
+            <div style="font-size:11px;color:var(--text-2);margin-top:2px;">
+              ${esc(it.author || '')}${it.trusted_author ? ' <span class="badge ok" style="font-size:9.5px;padding:1px 5px;">Verified</span>' : ''}
+            </div>
+          </div>
+          <span class="badge ${fit.cls}">${esc(fit.text)}</span>
         </div>
-        <div class="mono" style="font-size:11px;color:var(--text-2);">${esc(it.id)}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:11px;" class="mono">
+          ${it.family ? `<span class="badge">${esc(it.family)}${paramStr ? ' · ' + esc(paramStr) : ''}</span>` : (paramStr ? `<span class="badge">${esc(paramStr)}</span>` : '')}
+          ${sizeStr ? `<span class="badge">${esc(sizeStr)}</span>` : ''}
+          ${vramStr ? `<span class="badge">${esc(vramStr)}</span>` : ''}
+          <span class="badge">↓ ${fmtCount(it.downloads)}</span>
+          <span class="badge">♥ ${fmtCount(it.likes)}</span>
+        </div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);word-break:break-all;">${esc(repoId)}</div>
         <div style="display:flex;gap:6px;margin-top:auto;">
-          <button class="btn btn-sm btn-primary" data-pull-repo="${esc(it.id)}">Choose Quant &amp; Pull</button>
-          <button class="btn btn-sm" data-train-repo="${esc(it.id)}">Train LoRA</button>
+          <button class="btn btn-sm btn-primary" data-pull-repo="${esc(repoId)}">Choose Quant &amp; Pull</button>
+          <button class="btn btn-sm" data-train-repo="${esc(repoId)}">Train LoRA</button>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
     grid.querySelectorAll('[data-pull-repo]').forEach(b => b.addEventListener('click', () => openRepoFiles(b.dataset.pullRepo)));
     grid.querySelectorAll('[data-train-repo]').forEach(b => b.addEventListener('click', () => {
       document.getElementById('trainBaseModel').value = b.dataset.trainRepo.replace(/-GGUF$/i, '');
@@ -761,15 +990,31 @@
     document.getElementById('filesModalTitle').textContent = repo;
     document.getElementById('filesModalBody').innerHTML = 'Loading GGUF files…';
     openModal('filesModal');
-    const files = await api('/api/hf/files?repo=' + encodeURIComponent(repo)).catch(() => []);
-    document.getElementById('filesModalBody').innerHTML = (files || []).map(f => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px;border:1px solid var(--hair);border-radius:var(--r-sm);">
-        <div><strong class="mono" style="font-size:12px;">${esc(f.filename || f.path)}</strong><div class="mono" style="font-size:11px;color:var(--text-2);">${fmtBytes(f.size_bytes)}</div></div>
-        <button class="btn btn-sm btn-primary" data-dl-file="${esc(f.filename || f.path)}">Pull</button>
-      </div>
-    `).join('') || '<div class="card-sub">No GGUF files found.</div>';
+    let errMsg = '';
+    const files = await api('/api/hf/files?target=' + encodeURIComponent(repo)).catch(e => { errMsg = e.message; return null; });
+    if (!files) {
+      document.getElementById('filesModalBody').innerHTML = `<div class="card-sub">${esc(errMsg || 'Failed to fetch GGUF files.')}</div>`;
+      return;
+    }
+    document.getElementById('filesModalBody').innerHTML = files.map(f => {
+      const name = f.basename || f.filename || f.path;
+      const bytes = f.split_total_bytes || f.size_bytes;
+      const fit = f.fit ? fitLabel(f.fit) : null;
+      return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid var(--hair);border-radius:var(--r-sm);">
+        <div style="min-width:0;">
+          <strong class="mono" style="font-size:12px;word-break:break-all;">${esc(name)}</strong>
+          <div class="mono" style="font-size:11px;color:var(--text-2);display:flex;gap:6px;align-items:center;margin-top:2px;">
+            <span>${fmtBytes(bytes)}</span>
+            ${f.quant ? `<span class="badge">${esc(f.quant)}</span>` : ''}
+            ${fit ? `<span class="badge ${fit.cls}">${esc(fit.text)}</span>` : ''}
+          </div>
+        </div>
+        <button class="btn btn-sm btn-primary" data-dl-file="${esc(f.path || name)}">Pull</button>
+      </div>`;
+    }).join('') || '<div class="card-sub">No GGUF files found.</div>';
     document.querySelectorAll('[data-dl-file]').forEach(b => b.addEventListener('click', async () => {
-      await api('/api/models/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo, filename: b.dataset.dlFile }) })
+      await api('/api/models/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: repo, file: b.dataset.dlFile }) })
         .then(() => { closeModal('filesModal'); toast('Started download for ' + b.dataset.dlFile, 'ok'); refreshStatus(); })
         .catch(e => toast(e.message, 'err'));
     }));
@@ -901,8 +1146,8 @@
     const items = await api('/api/bench').catch(() => []);
     document.getElementById('benchList').innerHTML = (items || []).map(b => `
       <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--hair);border-radius:var(--r-sm);">
-        <div><strong class="mono" style="font-size:12.5px;">${esc(b.model)}</strong><div class="mono" style="font-size:11px;color:var(--text-2);">${esc(b.backend || '')} · ${esc(b.timestamp || '')}</div></div>
-        <div class="pill-bar"><span class="badge accent">${Number(b.gen_tok_s || 0).toFixed(1)} tok/s</span><span class="badge">${Number(b.prompt_tok_s || 0).toFixed(0)} pp tok/s</span></div>
+        <div><strong class="mono" style="font-size:12.5px;">${esc(b.model_id || b.model || '')}</strong><div class="mono" style="font-size:11px;color:var(--text-2);">${esc(b.backend || '')}${b.gpu_name ? ' · ' + esc(b.gpu_name) : ''} · ${esc(b.timestamp || '')}</div></div>
+        <div class="pill-bar"><span class="badge accent">${Number(b.avg_tokens_per_sec ?? b.gen_tok_s ?? 0).toFixed(1)} tok/s</span><span class="badge">${Number(b.peak_tokens_per_sec || 0).toFixed(1)} peak</span><span class="badge">${Number(b.avg_ttft_ms || 0).toFixed(0)} ms TTFT</span></div>
       </div>
     `).join('') || '<div class="card-sub">No benchmarks recorded yet. Click Run Speed Benchmark above.</div>';
   }
@@ -1142,7 +1387,10 @@
       `).join('') || '<div class="card-sub">No models in vault. Go to Hub &amp; Vault to pull one.</div>';
       document.querySelectorAll('[data-pick-m]').forEach(b => b.addEventListener('click', async () => {
         state.activeModelId = b.dataset.pickM; updateModelPill(); closeModal('modelPickerModal');
-        await api('/api/models/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: state.activeModelId }) }).catch(() => {});
+        toast('Loading ' + state.activeModelId + '…');
+        await api('/api/models/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: state.activeModelId }) })
+          .then(() => toast('Model loaded', 'ok'))
+          .catch(e => toast(e.message, 'err'));
         refreshStatus();
       }));
       openModal('modelPickerModal');
@@ -1230,7 +1478,7 @@
       const model = document.getElementById('benchModelSelect').value || state.activeModelId;
       if (!model) { toast('No model selected for benchmark', 'warn'); return; }
       toast('Benchmarking ' + model + '…');
-      await api('/api/bench', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) })
+      await api('/api/bench', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_id: model }) })
         .then(() => { toast('Benchmark complete', 'ok'); refreshBenchmarks(); }).catch(e => toast(e.message, 'err'));
     });
 
@@ -1280,8 +1528,9 @@
           gpu_layers: parseInt(document.getElementById('setGpuLayers').value),
           ctx_size: parseInt(document.getElementById('setCtx').value) || 4096,
           potato_mode: document.getElementById('ecoModeChk').checked,
+          vram_compression: document.getElementById('setVramComp')?.value || 'balanced',
         }),
-      }).then(() => { toast('Settings saved', 'ok'); refreshStatus(); }).catch(e => toast(e.message, 'err'));
+      }).then(() => { toast('Settings saved (applies on next model load)', 'ok'); refreshStatus(); }).catch(e => toast(e.message, 'err'));
     });
     document.getElementById('copyDiagBtn').addEventListener('click', () => { navigator.clipboard?.writeText(document.getElementById('diagBox').textContent); toast('Diagnostics copied', 'ok'); });
     document.getElementById('saveInspBtn').addEventListener('click', () => { state.activeLora = document.getElementById('inspLoraSelect').value; updateLoraBadge(); saveCurrentThread(); toast('Thread settings applied', 'ok'); });
@@ -1295,7 +1544,7 @@
 
     document.addEventListener('keydown', e => {
       if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openModal('cmdModal'); document.getElementById('cmdSearchInput').focus(); }
-      if (e.key === 'Escape') { closeSplashOverlay(); ['modelPickerModal', 'filesModal', 'cmdModal'].forEach(closeModal); }
+      if (e.key === 'Escape') { closeSplashOverlay(); ['modelPickerModal', 'filesModal', 'cmdModal', 'workspaceModal'].forEach(closeModal); }
     });
 
     wireGraphCanvasEvents();
@@ -1311,7 +1560,7 @@
       if (document.hidden) return;
       const activeJobs = state.jobs.some(j => j.status === 'running' || j.status === 'queued')
         || state.trainJobs.some(j => j.status === 'running' || j.status === 'queued');
-      const delay = activeJobs ? 2500 : (document.hasFocus() ? 20000 : 45000);
+      const delay = activeJobs ? 800 : (document.hasFocus() ? 20000 : 45000);
       pollTimer = setTimeout(async () => {
         if (!document.hidden) await refreshStatus();
         scheduleStatusPoll();
@@ -1323,5 +1572,80 @@
     });
     window.addEventListener('focus', () => { refreshStatus(); scheduleStatusPoll(); });
     scheduleStatusPoll();
+
+    // Workspace Folder Picker & Sandboxed Tool Execution
+    async function refreshWorkspace() {
+      const ws = await api('/api/workspace').catch(() => ({ folder: null, entries: [] }));
+      state.workspaceFolder = ws?.folder || null;
+      state.workspaceEntries = ws?.entries || [];
+      const btn = document.getElementById('workspaceBtn');
+      const lbl = document.getElementById('workspaceBtnLabel');
+      const activeEl = document.getElementById('workspaceActivePath');
+      const listEl = document.getElementById('workspaceEntriesList');
+      if (state.workspaceFolder) {
+        const base = state.workspaceFolder.split(/[\\/]/).filter(Boolean).pop() || state.workspaceFolder;
+        btn?.classList.add('active');
+        if (lbl) lbl.textContent = base;
+        if (activeEl) activeEl.textContent = state.workspaceFolder;
+        document.getElementById('workspaceFolderInput').value = state.workspaceFolder;
+      } else {
+        btn?.classList.remove('active');
+        if (lbl) lbl.textContent = 'Folder';
+        if (activeEl) activeEl.textContent = 'No folder assigned';
+      }
+      if (listEl) {
+        listEl.innerHTML = state.workspaceEntries.slice(0, 40).map(e =>
+          `<div class="mono" style="font-size:12px;padding:4px 8px;border:1px solid var(--hair);border-radius:var(--r-xs);display:flex;justify-content:space-between;"><span>${e.is_dir ? '[dir] ' : ''}${esc(e.path)}</span><span style="color:var(--text-3);">${e.is_dir ? '' : fmtBytes(e.size_bytes)}</span></div>`
+        ).join('') || '<div class="card-sub">Folder is empty.</div>';
+      }
+    }
+    document.getElementById('workspaceBtn').addEventListener('click', () => { refreshWorkspace(); openModal('workspaceModal'); });
+    document.getElementById('workspaceBrowseBtn').addEventListener('click', async () => {
+      const res = await api('/api/workspace/pick', { method: 'POST' }).catch(e => { toast(e.message, 'err'); return null; });
+      if (res && !res.cancelled) {
+        toast('Assigned: ' + res.folder, 'ok');
+        refreshWorkspace();
+      }
+    });
+    document.getElementById('workspaceAssignBtn').addEventListener('click', async () => {
+      const folder = document.getElementById('workspaceFolderInput').value.trim();
+      if (!folder) { toast('Enter a folder path', 'warn'); return; }
+      await api('/api/workspace/select', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) })
+        .then(() => { toast('Assigned workspace folder', 'ok'); refreshWorkspace(); })
+        .catch(e => toast(e.message, 'err'));
+    });
+    document.getElementById('workspaceClearBtn').addEventListener('click', async () => {
+      await api('/api/workspace/clear', { method: 'POST' }).then(() => { toast('Workspace cleared', 'ok'); refreshWorkspace(); });
+    });
+    refreshWorkspace();
   });
+
+  async function executeWorkspaceTools(text) {
+    const matches = [...String(text || '').matchAll(/<kiln_tool>([\s\S]*?)<\/kiln_tool>/g)];
+    const done = [];
+    for (const m of matches) {
+      try {
+        const req = JSON.parse(m[1].trim());
+        const res = await api('/api/workspace/exec', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(req),
+        });
+        if (res?.ok) {
+          done.push(req.path || req.action);
+          toast(res.message || ('Executed ' + req.action), 'ok');
+          if (req.action === 'write_file' && /\.html?$/i.test(req.path || '') && req.content) {
+            openCanvas(req.content);
+          }
+        }
+      } catch (e) {
+        toast('Workspace blocked: ' + e.message, 'err');
+      }
+    }
+    if (done.length) {
+      const ws = await api('/api/workspace').catch(() => null);
+      if (ws) { state.workspaceEntries = ws.entries || []; }
+    }
+    return done;
+  }
 })();

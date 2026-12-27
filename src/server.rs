@@ -9,11 +9,14 @@ use crate::rag;
 use crate::registry::{KilnPaths, LocalProfileRecord};
 use crate::runner::{
     compare_base_vs_lora, default_ngl, quantize_local_model, resolve_local_model,
-    resolve_lora_path, spawn_llama_server, ServerGuard,
+    resolve_lora_path, spawn_llama_server_compressed, ServerGuard,
 };
 use crate::runtime::{ensure_runtime_ready, install_runtime_with_controls, list_installed_runtimes, RuntimeBackend, RuntimeManifest};
 use crate::trainer::{self, TrainEvent, TrainOptions};
 use crate::voice;
+use crate::workspace_agent::{
+    self, WorkspaceExecReq,
+};
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -151,6 +154,12 @@ pub struct KilnSettings {
     pub ctx_size: u32,
     #[serde(default)]
     pub potato_mode: bool,
+    #[serde(default = "default_vram_comp")]
+    pub vram_compression: String, // "off", "balanced", "extreme"
+}
+
+fn default_vram_comp() -> String {
+    "balanced".to_string()
 }
 
 impl KilnSettings {
@@ -170,6 +179,7 @@ impl KilnSettings {
             gpu_layers: None,
             ctx_size: fallback_ctx.max(512),
             potato_mode: false,
+            vram_compression: default_vram_comp(),
         }
     }
 
@@ -204,6 +214,7 @@ struct AppState {
     jobs: Mutex<HashMap<String, JobStatus>>,
     job_cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     train_jobs: Mutex<HashMap<String, TrainJobStatus>>,
+    workspace_dir: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl AppState {
@@ -279,15 +290,17 @@ fn default_limit() -> usize {
 
 #[derive(Debug, Deserialize)]
 struct FilesQuery {
+    #[serde(alias = "repo")]
     target: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct PullRequest {
+    #[serde(alias = "repo")]
     target: String,
     #[serde(default)]
     quant: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "filename")]
     file: Option<String>,
     #[serde(default)]
     force: bool,
@@ -443,6 +456,7 @@ fn default_ctx_val() -> u32 {
 
 #[derive(Debug, Deserialize)]
 struct BenchRequest {
+    #[serde(alias = "model")]
     model_id: String,
     #[serde(default)]
     lora: Option<String>,
@@ -610,6 +624,11 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/graph", get(api_graph_overview))
         .route("/api/graph/query", post(api_graph_query))
         .route("/api/graph/compact", post(api_graph_compact))
+        .route("/api/workspace", get(api_workspace_get))
+        .route("/api/workspace/select", post(api_workspace_select))
+        .route("/api/workspace/pick", post(api_workspace_pick))
+        .route("/api/workspace/clear", post(api_workspace_clear))
+        .route("/api/workspace/exec", post(api_workspace_exec))
         .route("/api/settings", get(api_settings_get).post(api_settings_update))
         .route("/api/catalog", get(api_catalog))
         .route("/api/local", get(api_local))
@@ -731,6 +750,7 @@ pub fn spawn_background_server(
                 jobs: Mutex::new(HashMap::new()),
                 job_cancels: Mutex::new(HashMap::new()),
                 train_jobs: Mutex::new(HashMap::new()),
+                workspace_dir: Mutex::new(None),
             });
             spawn_idle_ttl_watcher(Arc::clone(&state));
 
@@ -821,6 +841,7 @@ pub fn run_server(opts: ServeOptions, paths: KilnPaths) -> Result<(), String> {
             jobs: Mutex::new(HashMap::new()),
             job_cancels: Mutex::new(HashMap::new()),
             train_jobs: Mutex::new(HashMap::new()),
+            workspace_dir: Mutex::new(None),
         });
 
         let app = build_router(Arc::clone(&state));
@@ -1020,6 +1041,10 @@ async fn api_settings_update(
         gpu_layers: req.gpu_layers,
         ctx_size: req.ctx_size.clamp(512, 32768),
         potato_mode: req.potato_mode,
+        vram_compression: match req.vram_compression.trim().to_ascii_lowercase().as_str() {
+            "off" | "extreme" | "balanced" | "airstream" => req.vram_compression.trim().to_ascii_lowercase(),
+            _ => "balanced".to_string(),
+        },
     };
 
     let changed = {
@@ -1825,12 +1850,14 @@ async fn ensure_engine_for(
     let l_target = lora_name.map(|s| s.to_string());
 
     let hw = state.sample_hw();
+    let vram_comp = cfg.vram_compression.clone();
+    let vram_free = hw.gpu.as_ref().map(|g| g.vram_free_mb as f64 / 1024.0);
     let spawned = tokio::task::spawn_blocking(move || {
         let model = resolve_local_model(&m_target, false, &paths, &hw, true)?;
         let lora_path = resolve_lora_path(l_target.as_deref(), &paths)?;
         let runtime = ensure_runtime_ready(&paths, &hw, &backend_pref, true)?;
         let ngl = ngl_override.unwrap_or_else(|| default_ngl(runtime.backend, &hw));
-        let server_guard = spawn_llama_server(
+        let server_guard = spawn_llama_server_compressed(
             &runtime,
             &model,
             lora_path.as_deref(),
@@ -1838,6 +1865,8 @@ async fn ensure_engine_for(
             ngl,
             &paths,
             true,
+            &vram_comp,
+            vram_free,
         )?;
         Ok::<_, String>((model.id, l_target, runtime.backend, server_guard))
     })
@@ -2486,6 +2515,7 @@ async fn api_bench_run(
     let cfg = state.current_settings();
     let ctx_size = cfg.ctx_size;
     let backend = cfg.compute_mode;
+    let vram_compression = cfg.vram_compression;
     let hw = state.sample_hw();
     let res = tokio::task::spawn_blocking(move || {
         let opts = BenchOptions {
@@ -2495,6 +2525,7 @@ async fn api_bench_run(
             max_tokens: req.max_tokens,
             ctx_size,
             backend,
+            vram_compression,
             quiet: true,
         };
         bench::run_benchmark(opts, &paths, &hw)
@@ -2664,6 +2695,110 @@ async fn api_graph_compact(State(state): State<Arc<AppState>>) -> Response {
     match db::compact_graph_storage(&conn) {
         Ok(stats) => Json(stats).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct WorkspaceSelectReq {
+    folder: String,
+}
+
+async fn api_workspace_get(State(state): State<Arc<AppState>>) -> Response {
+    let cur = state.workspace_dir.lock().unwrap().clone();
+    match cur {
+        Some(root) => {
+            let entries = workspace_agent::list_workspace_entries(&root, "", 200).unwrap_or_default();
+            Json(serde_json::json!({
+                "folder": root.to_string_lossy(),
+                "entries": entries,
+            }))
+            .into_response()
+        }
+        None => Json(serde_json::json!({ "folder": null, "entries": [] })).into_response(),
+    }
+}
+
+async fn api_workspace_select(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<WorkspaceSelectReq>,
+) -> Response {
+    match workspace_agent::validate_workspace_root(&req.folder, &state.paths) {
+        Ok(canon) => {
+            *state.workspace_dir.lock().unwrap() = Some(canon.clone());
+            let entries = workspace_agent::list_workspace_entries(&canon, "", 200).unwrap_or_default();
+            Json(serde_json::json!({
+                "folder": canon.to_string_lossy(),
+                "entries": entries,
+            }))
+            .into_response()
+        }
+        Err(e) => err_response(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_workspace_clear(State(state): State<Arc<AppState>>) -> Response {
+    *state.workspace_dir.lock().unwrap() = None;
+    Json(serde_json::json!({ "folder": null, "entries": [] })).into_response()
+}
+
+#[cfg(target_os = "windows")]
+fn pick_folder_native() -> Result<Option<String>, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let ps = "Add-Type -AssemblyName System.Windows.Forms; \
+              $f = New-Object System.Windows.Forms.Form -Property @{TopMost=$true}; \
+              $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
+              $d.Description = 'Choose Workspace Folder for kiln Studio'; \
+              $d.UseDescriptionForTitle = $true; \
+              $d.ShowNewFolderButton = $true; \
+              if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }";
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed opening folder picker: {e}"))?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if path.is_empty() { Ok(None) } else { Ok(Some(path)) }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn pick_folder_native() -> Result<Option<String>, String> {
+    Err("Native folder picker is only supported on Windows".into())
+}
+
+async fn api_workspace_pick(State(state): State<Arc<AppState>>) -> Response {
+    let picked = tokio::task::spawn_blocking(pick_folder_native).await;
+    match picked {
+        Ok(Ok(Some(folder))) => match workspace_agent::validate_workspace_root(&folder, &state.paths) {
+            Ok(canon) => {
+                *state.workspace_dir.lock().unwrap() = Some(canon.clone());
+                let entries = workspace_agent::list_workspace_entries(&canon, "", 200).unwrap_or_default();
+                Json(serde_json::json!({
+                    "cancelled": false,
+                    "folder": canon.to_string_lossy(),
+                    "entries": entries,
+                }))
+                .into_response()
+            }
+            Err(e) => err_response(StatusCode::BAD_REQUEST, e),
+        },
+        Ok(Ok(None)) => Json(serde_json::json!({ "cancelled": true })).into_response(),
+        Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, format!("Task error: {e}")),
+    }
+}
+
+async fn api_workspace_exec(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<WorkspaceExecReq>,
+) -> Response {
+    let root = match state.workspace_dir.lock().unwrap().clone() {
+        Some(r) => r,
+        None => return err_response(StatusCode::BAD_REQUEST, "No workspace folder assigned. Click Folder in Chat to assign one.".to_string()),
+    };
+    match workspace_agent::exec_workspace_action(&root, &req) {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => err_response(StatusCode::BAD_REQUEST, e),
     }
 }
 

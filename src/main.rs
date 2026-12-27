@@ -220,6 +220,7 @@ fn run() -> Result<(), String> {
                     max_tokens: tokens,
                     ctx_size: ctx,
                     backend,
+                    vram_compression: "balanced".to_string(),
                     quiet: cli.json,
                 };
                 let rec = bench::run_benchmark(opts, &paths, &hw)?;

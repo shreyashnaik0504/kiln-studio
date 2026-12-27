@@ -253,6 +253,93 @@ pub fn spawn_llama_server(
     paths: &KilnPaths,
     quiet: bool,
 ) -> Result<ServerGuard, String> {
+    spawn_llama_server_compressed(
+        runtime,
+        model,
+        lora_path,
+        ctx_size,
+        ngl,
+        paths,
+        quiet,
+        "balanced",
+        None,
+    )
+}
+
+pub fn spawn_llama_server_compressed(
+    runtime: &RuntimeManifest,
+    model: &LocalModelRecord,
+    lora_path: Option<&str>,
+    ctx_size: u32,
+    ngl: i32,
+    paths: &KilnPaths,
+    quiet: bool,
+    vram_compression: &str,
+    vram_free_gb: Option<f64>,
+) -> Result<ServerGuard, String> {
+    let first = spawn_llama_once(
+        runtime,
+        model,
+        lora_path,
+        ctx_size,
+        ngl,
+        paths,
+        quiet,
+        vram_compression,
+        vram_free_gb,
+    );
+    if first.is_ok() {
+        return first;
+    }
+    let first_err = first.err().unwrap_or_default();
+
+    // Step 2: retry on GPU without aggressive KV/flash-attn/ncmoe flags
+    if vram_compression != "safe" && ngl != 0 {
+        if let Ok(g) = spawn_llama_once(
+            runtime,
+            model,
+            lora_path,
+            ctx_size.min(2048),
+            ngl,
+            paths,
+            quiet,
+            "safe",
+            vram_free_gb,
+        ) {
+            return Ok(g);
+        }
+    }
+
+    // Step 3: final safe CPU/mmap fallback if GPU offload OOMs or driver rejects
+    if ngl != 0 {
+        spawn_llama_once(
+            runtime,
+            model,
+            lora_path,
+            ctx_size.min(2048),
+            0,
+            paths,
+            quiet,
+            "safe",
+            None,
+        )
+        .map_err(|e2| format!("{first_err} (safe fallback also failed: {e2})"))
+    } else {
+        Err(first_err)
+    }
+}
+
+fn spawn_llama_once(
+    runtime: &RuntimeManifest,
+    model: &LocalModelRecord,
+    lora_path: Option<&str>,
+    ctx_size: u32,
+    ngl: i32,
+    paths: &KilnPaths,
+    quiet: bool,
+    vram_compression: &str,
+    vram_free_gb: Option<f64>,
+) -> Result<ServerGuard, String> {
     let port = find_free_port()?;
     let log_path = paths.logs_dir.join("llama-server.log");
     let log_out = File::create(&log_path)
@@ -265,6 +352,35 @@ pub fn spawn_llama_server(
         .map(|n| (n.get() / 2).clamp(2, 8))
         .unwrap_or(4);
 
+    let comp = vram_compression.trim().to_ascii_lowercase();
+    let model_gb = (model.size_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
+    let lower_id = format!("{} {}", model.id, model.gguf_path).to_ascii_lowercase();
+    let is_moe = ["a3b", "moe", "mixtral", "deepseek-v2", "deepseek-v3", "qwen3-30b"]
+        .iter()
+        .any(|k| lower_id.contains(k));
+
+    // Smart hybrid VRAM/RAM layer split so 14B-30B+ models fit in 6-8 GB VRAM without OOM crashes
+    let effective_ngl = if comp == "airstream" {
+        0 // Air-Stream: stream layers via NVMe mmap + system RAM (<1 GB VRAM)
+    } else if ngl <= 0 || comp == "off" {
+        ngl
+    } else if let Some(free_gb) = vram_free_gb {
+        let budget = if comp == "extreme" { (free_gb - 1.1).max(0.4) } else { (free_gb - 0.85).max(0.6) };
+        if model_gb > budget && model_gb > 0.5 {
+            if is_moe && comp == "extreme" {
+                999 // MoE keeps attention in VRAM while -ncmoe offloads experts to RAM
+            } else {
+                let ratio = (budget / model_gb).clamp(0.05, 0.95);
+                ((ratio * 34.0).round() as i32).clamp(2, 99)
+            }
+        } else {
+            ngl
+        }
+    } else {
+        ngl
+    };
+
+    let effective_ctx = if comp == "airstream" { ctx_size.min(2048) } else { ctx_size };
     let mut cmd = quiet_cmd(&runtime.server_exe);
     cmd.arg("-m")
         .arg(&model.gguf_path)
@@ -273,20 +389,45 @@ pub fn spawn_llama_server(
         .arg("--port")
         .arg(port.to_string())
         .arg("-c")
-        .arg(ctx_size.to_string())
+        .arg(effective_ctx.to_string())
         .arg("-ngl")
-        .arg(ngl.to_string())
+        .arg(effective_ngl.to_string())
         .arg("-np")
         .arg("1")
         .arg("-t")
         .arg(optimal_threads.to_string())
         .arg("-tb")
         .arg(optimal_threads.to_string())
-        .arg("-fa")
-        .arg("auto")
         .arg("--no-warmup")
         .stdout(Stdio::from(log_out))
         .stderr(Stdio::from(log_err));
+
+    match comp.as_str() {
+        "airstream" => {
+            cmd.arg("-fa").arg("on")
+                .arg("-ctk").arg("q4_0")
+                .arg("-ctv").arg("q4_0")
+                .arg("-b").arg("256")
+                .arg("-ub").arg("256");
+        }
+        "extreme" => {
+            cmd.arg("-fa").arg("on")
+                .arg("-ctk").arg("q4_0")
+                .arg("-ctv").arg("q4_0");
+            if is_moe {
+                cmd.arg("-ncmoe").arg("999");
+            }
+        }
+        "balanced" => {
+            cmd.arg("-fa").arg("on")
+                .arg("-ctk").arg("q8_0")
+                .arg("-ctv").arg("q8_0");
+        }
+        "safe" => {}
+        _ => {
+            cmd.arg("-fa").arg("auto");
+        }
+    }
 
     if let Some(lora) = lora_path {
         cmd.arg("--lora").arg(lora);
@@ -333,7 +474,7 @@ pub fn spawn_llama_server(
         bar
     };
 
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if let Ok(Some(status)) = guard.child.try_wait() {
             pb.finish_and_clear();
@@ -475,7 +616,11 @@ pub fn stream_completion(
     let total_ms = start.elapsed().as_millis().max(1);
     let ttft_ms = first_token_ms.unwrap_or(total_ms);
     let completion_tokens = usage_tokens.unwrap_or(chunk_count);
-    let gen_ms = total_ms.saturating_sub(ttft_ms).max(1);
+    let gen_ms = if first_token_ms.is_some() && total_ms > ttft_ms + 10 {
+        total_ms - ttft_ms
+    } else {
+        total_ms
+    };
     let tokens_per_sec = if completion_tokens > 0 {
         (completion_tokens as f64) / (gen_ms as f64 / 1000.0)
     } else {
